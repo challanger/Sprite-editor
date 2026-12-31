@@ -105,14 +105,14 @@ test('text can be restyled, edited, moved and deleted after it is placed', async
   expect(first).toMatchObject({ height: 7, colors: ['ff0000ff'] });
 
   await page.getByLabel('Font', { exact: true }).selectOption('Arcade');
-  await page.getByLabel('Font size').selectOption('8 px');
+  await page.getByLabel('Font size').selectOption('8');
   const small = await inked();
-  await page.getByLabel('Font size').selectOption('24 px');
+  await page.getByLabel('Font size').selectOption('24');
   const large = await inked();
   expect(large.height).toBe(21);
   expect(large.n).toBe(small.n * 9); // a pixel font grows in whole pixels, with no smoothing or fake bold
   await page.getByLabel('Font', { exact: true }).selectOption('Smooth sans');
-  await page.getByLabel('Font size').selectOption('15 px');
+  await page.getByLabel('Font size').selectOption('15');
   await page.getByLabel('Edit the selected text').fill('Go');
   await setHex(page, '#0000ff');
   const styled = await inked();
@@ -133,6 +133,22 @@ test('text can be restyled, edited, moved and deleted after it is placed', async
   await tool(page, 'Text');
   await expect(page.getByText('Tap a text to edit or move it')).toHaveCount(0);
   expect((await inked()).n).toBe(styled.n);
+});
+
+test('every font offers every whole size, and keeps the size when the font changes', async ({ page }) => {
+  await tool(page, 'Text');
+  const [font, size] = [page.getByLabel('Font', { exact: true }), page.getByLabel('Font size')];
+  const labels = await font.locator('option').allInnerTexts();
+  expect(labels).toHaveLength(7);
+  for (const label of labels) {
+    await font.selectOption(label);
+    const sizes = await size.locator('option').evaluateAll((all) => all.map((o) => Number((o as HTMLOptionElement).value)));
+    expect(sizes[0], label).toBeLessThanOrEqual(8);
+    expect(sizes, label).toEqual(Array.from({ length: 97 - sizes[0] }, (_, i) => sizes[0] + i));
+  }
+  await size.selectOption('13');
+  await font.selectOption('Arcade');
+  await expect(size).toHaveValue('13');
 });
 
 test('fill can recolour every matching pixel', async ({ page }) => {

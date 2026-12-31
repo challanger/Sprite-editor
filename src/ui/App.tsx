@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { Tool } from '../state/editor';
 import { editor, notice, openBlob, openFile, panel, saveFile, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
-import { fontInfo, fonts, nearestSize } from './fonts';
+import { allowedSize, fonts, sizesOf } from './fonts';
 import { FrameStrip, PreviewPanel } from './Frames';
 import { Icon } from './icons';
 import { Panels } from './Panels';
@@ -96,7 +96,6 @@ function Toggle({ on, label, set }: { on: boolean; label: string; set: (on: bool
 function TextOptions() {
   useSignals();
   const active = editor.activeText.value;
-  const { sizes } = fontInfo(editor.font.value);
   void editor.rev.value;
   const others = !active && editor.doc.texts.some((t) => t.frame === editor.frame.value);
   return (
@@ -105,11 +104,11 @@ function TextOptions() {
         autoComplete="off" onChange={(e) => editor.editText({ text: e.currentTarget.value })}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
       <select id="font" aria-label="Font" value={editor.font.value}
-        onChange={(e) => { const font = e.currentTarget.value; editor.editText({ font, size: nearestSize(font, editor.textSize.value) }); }}>
+        onChange={(e) => { const font = e.currentTarget.value; editor.editText({ font, size: allowedSize(font, editor.textSize.value) }); }}>
         {fonts().map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select>
       <select id="font-size" aria-label="Font size" value={editor.textSize.value} onChange={(e) => editor.editText({ size: Number(e.currentTarget.value) })}>
-        {sizes.map((n) => <option key={n} value={n}>{n} px</option>)}
+        {sizesOf(editor.font.value).map(({ size, sharp }) => <option key={size} value={size}>{size} px{sharp ? ' (sharpest)' : ''}</option>)}
       </select>
       {active && <>
         <button type="button" onClick={() => editor.selectText(null)}>Done</button>

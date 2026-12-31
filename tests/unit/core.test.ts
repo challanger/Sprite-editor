@@ -6,7 +6,7 @@ import { History, type Doc } from '../../src/core/history';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../../src/core/palette';
 import { phaserCode, textureKey } from '../../src/core/phaser';
 import { createRaster, crop, flipHorizontal, flipVertical, nudge, paste } from '../../src/core/raster';
-import { measureText, textPoints } from '../../src/core/text';
+import { bitmapText } from '../../src/core/text';
 import { fitView, keepVisible, pinch, toPixel, zoomAt } from '../../src/core/view';
 import { BLUE, picture, RED, show } from './helpers';
 
@@ -101,10 +101,10 @@ describe('drawing', () => {
 });
 
 describe('text', () => {
-  const render = (text: string, font: 'small' | 'regular', scale = 1) => {
-    const { width, height } = measureText(text, font, scale);
+  const render = (text: string, font: 'small' | 'regular', size = font === 'small' ? 5 : 8) => {
+    const { width, height, points } = bitmapText(text, font, size);
     const r = createRaster(width, height);
-    for (const q of textPoints(text, font, scale)) mirrored(r, plain, RED)(q.x, q.y);
+    for (const q of points) mirrored(r, plain, RED)(q.x, q.y);
     return show(r);
   };
   test('both fonts draw readable letters', () => {
@@ -112,9 +112,17 @@ describe('text', () => {
     expect(render('a1', 'small')).toEqual(['.r...r.', 'r.r.rr.', 'rrr..r.', 'r.r..r.', 'r.r.rrr']);
   });
   test('scales, and shows ? for letters it lacks', () => {
-    expect(measureText('AB', 'small', 2)).toEqual({ width: 14, height: 10 });
+    expect(bitmapText('AB', 'small', 10)).toMatchObject({ width: 14, height: 10 });
     expect(render('é', 'regular')).toEqual(render('?', 'regular'));
-    expect(measureText('', 'regular')).toEqual({ width: 0, height: 8 });
+    expect(bitmapText('', 'regular', 8)).toEqual({ width: 0, height: 0, points: [] });
+  });
+  test('in-between sizes widen some rows and columns but never lose one, and repeat letters alike', () => {
+    expect(render('II', 'small', 7)).toEqual(['rrrr..rrrr', ...Array(5).fill('.rr....rr.'), 'rrrr..rrrr']);
+    for (let size = 8; size <= 40; size++) {
+      const rows = render('E', 'regular', size);
+      expect(rows).toHaveLength(size);
+      expect(rows.filter((row, y) => y === 0 || row !== rows[y - 1])).toHaveLength(6); // bar, stem, bar, stem, bar, tail space
+    }
   });
 });
 

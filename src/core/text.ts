@@ -97,26 +97,35 @@ function glyph(char: string, font: BitmapFont): Point[] {
   return out;
 }
 
-export function measureText(text: string, font: BitmapFont, scale = 1): { width: number; height: number } {
-  const n = [...text].length;
-  return { width: n ? (n * (WIDTH[font] + 1) - 1) * scale : 0, height: HEIGHT[font] * scale };
+/** One letter at its natural size. `width` includes the gap to the next letter. */
+export type Glyph = TextShape;
+
+/**
+ * Sets a line of pixel letters at any scale of 1 or more. Rows and columns are repeated, never dropped, so an
+ * in-between scale gives uneven strokes but no holes. Each letter is scaled by itself, so it looks the same
+ * wherever it stands in the word. Whole scales come out exact.
+ */
+export function setLetters(letters: Glyph[], scale: number, gap: number): TextShape {
+  const points: Point[] = [];
+  const start = (n: number) => Math.round(n * scale);
+  let left = 0;
+  let right = 0;
+  for (const { width, points: dots } of letters) {
+    for (const p of dots)
+      for (let y = start(p.y); y < start(p.y + 1); y++)
+        for (let x = start(p.x); x < start(p.x + 1); x++) points.push({ x: left + x, y });
+    right = left + start(width - gap);
+    left += start(width);
+  }
+  return { width: right, height: Math.round((letters[0]?.height ?? 0) * scale), points };
 }
 
-/** Pixels of a line of text with its top left at 0, 0. Bitmap letters stay sharp at sprite sizes. */
-export function textPoints(text: string, font: BitmapFont, scale = 1): Point[] {
-  const out: Point[] = [];
-  [...text].forEach((char, i) => {
-    for (const p of glyph(char, font))
-      for (let j = 0; j < scale; j++)
-        for (let k = 0; k < scale; k++)
-          out.push({ x: (i * (WIDTH[font] + 1) + p.x) * scale + k, y: p.y * scale + j });
-  });
-  return out;
-}
+/** The height at which each built-in font was drawn. */
+export const BITMAP_HEIGHT = HEIGHT;
 
-/** Built-in fonts by height in pixels. They only come in whole multiples of their own height. */
+/** Built-in fonts at any height from their own upwards. Bitmap letters stay sharp at sprite sizes. */
 export function bitmapText(text: string, font: FontName, size: number): TextShape {
   const name: BitmapFont = font === 'small' ? 'small' : 'regular';
-  const scale = Math.max(1, Math.round(size / HEIGHT[name]));
-  return { ...measureText(text, name, scale), points: textPoints(text, name, scale) };
+  const letters = [...text].map((char) => ({ width: WIDTH[name] + 1, height: HEIGHT[name], points: glyph(char, name) }));
+  return setLetters(letters, Math.max(1, size / HEIGHT[name]), 1);
 }
