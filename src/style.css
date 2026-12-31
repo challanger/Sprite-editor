@@ -86,6 +86,9 @@ select { font: inherit; font-size: 16px; color: var(--ink); min-height: 40px; pa
 .tools { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; padding: 8px; }
 .tools button { min-height: 48px; padding: 0; display: grid; place-items: center; }
 
+/* Two fingers move the view on a phone, so an upright one gives this button's room to the others. */
+@media (max-width: 599px) { .tools [data-tool='hand'] { display: none; } }
+
 .field { display: grid; gap: 4px; font-size: 14px; color: var(--soft); }
 .field small { color: var(--warn); font-size: 13px; }
 input { min-width: 0; }

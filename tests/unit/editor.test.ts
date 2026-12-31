@@ -1,5 +1,5 @@
 import { readFrame } from '../../src/core/grid';
-import { flipHorizontal } from '../../src/core/raster';
+import { flipHorizontal, rotate } from '../../src/core/raster';
 import { Editor, type KeyValue, type Tool } from '../../src/state/editor';
 import { picture, show } from './helpers';
 
@@ -256,5 +256,105 @@ describe('text', () => {
     const e = ready();
     stroke(e, 'text', [1, 2], [90, -90]);
     expect(e.activeText.value).toMatchObject({ x: 8, y: -4 });
+  });
+});
+
+describe('select', () => {
+  /** A 5×3 frame holding a red and blue piece on the left, next to a second, empty frame. */
+  function ready() {
+    const e = new Editor(memory());
+    e.load(picture('rb........', '.r........', '..........'), { frameWidth: 5, frameHeight: 3, margin: 0, spacing: 0, count: 2 }, 'a.png');
+    stroke(e, 'select', [0, 0], [1, 1]);
+    return e;
+  }
+
+  test('marks an area without changing the picture, and a tap outside lets go', () => {
+    const e = ready();
+    expect(e.activeSelection.value).toMatchObject({ x: 0, y: 0, width: 2, height: 2 });
+    expect(e.canUndo.value).toBe(false);
+    expect(e.unsaved.value).toBe(false);
+    stroke(e, 'select', [4, 2]);
+    expect(e.activeSelection.value).toBeNull();
+    stroke(e, 'select', [3, 1], [99, 99]); // clipped to the frame
+    expect(e.activeSelection.value).toMatchObject({ x: 3, y: 1, width: 2, height: 2 });
+  });
+
+  test('can pass over other pixels, and past the edge, without wearing them away', () => {
+    const e = ready();
+    e.deselect();
+    e.setHex('#00f');
+    stroke(e, 'pencil', [3, 0], [3, 2]);
+    stroke(e, 'select', [0, 0], [1, 1]);
+    stroke(e, 'select', [0, 0], [3, 0]);
+    expect(frame(e)).toEqual(['...rb', '...br', '...b.']); // the piece's clear corner shows the line
+    stroke(e, 'select', [4, 0], [5, 0]);
+    stroke(e, 'select', [4, 1], [1, 2]);
+    expect(frame(e)).toEqual(['...b.', '.rbb.', '..rb.']);
+    e.undo();
+    e.undo();
+    expect(e.activeSelection.value).toMatchObject({ x: 3, y: 0 });
+    stroke(e, 'select', [3, 0], [0, 0]); // still in one piece after an undo
+    expect(frame(e)).toEqual(['rb.b.', '.r.b.', '...b.']);
+  });
+
+  test('copies to the same place on another frame, and to another file', () => {
+    const e = ready();
+    e.copy();
+    e.select(1);
+    expect(e.activeSelection.value).toBeNull();
+    e.pasteCopy();
+    expect(frame(e, 1)).toEqual(['rb...', '.r...', '.....']);
+    e.moveSelection(1, 1);
+    expect(frame(e, 1)).toEqual(['.....', '.rb..', '..r..']);
+    e.undo();
+    e.undo();
+    expect(frame(e, 1)).toEqual(['.....', '.....', '.....']);
+    e.create(1, 1, 1);
+    e.pasteCopy();
+    expect(frame(e)).toEqual(['r']);
+  });
+
+  test('cut, delete, flip and turn', () => {
+    const e = ready();
+    e.transformSelection(flipHorizontal);
+    expect(frame(e)).toEqual(['br...', 'r....', '.....']);
+    e.transformSelection(rotate);
+    expect(frame(e)).toEqual(['rb...', '.r...', '.....']);
+    e.cut();
+    expect(frame(e)).toEqual(['.....', '.....', '.....']);
+    e.pasteCopy();
+    expect(frame(e)[0]).toBe('rb...');
+    e.deleteSelection();
+    expect(frame(e)[0]).toBe('.....');
+    e.undo();
+    e.selectAll();
+    stroke(e, 'select', [0, 0], [1, 0]);
+    expect(frame(e)[0]).toBe('.rb..');
+  });
+
+  test('drawing on a moved part ends the float, so the drawing is not lost', () => {
+    const e = ready();
+    stroke(e, 'select', [0, 0], [1, 0]);
+    e.setHex('#00f');
+    stroke(e, 'pencil', [0, 2]);
+    stroke(e, 'select', [1, 0], [2, 0]);
+    expect(frame(e)).toEqual(['..rb.', '...r.', 'b....']);
+  });
+
+  test('text picked up with an area becomes pixels, and other text stays editable', () => {
+    const e = new Editor(memory());
+    e.create(12, 5, 1);
+    e.setHex('#f00');
+    e.editText({ text: 'I', font: 'small', size: 5 });
+    stroke(e, 'text', [1, 2]);
+    e.selectText(null);
+    stroke(e, 'text', [10, 2]);
+    stroke(e, 'select', [0, 0], [2, 4]);
+    expect(e.doc.texts).toHaveLength(2);
+    stroke(e, 'select', [0, 0], [4, 0]);
+    expect(e.doc.texts.map((t) => t.x)).toEqual([9]);
+    expect(frame(e)[0]).toBe('....rrr..rrr');
+    e.undo();
+    expect(e.doc.texts).toHaveLength(2);
   });
 });

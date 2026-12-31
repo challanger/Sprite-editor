@@ -1,6 +1,7 @@
 import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
+import { flipHorizontal, flipVertical, rotate } from '../core/raster';
 import type { Tool } from '../state/editor';
 import { editor, notice, openBlob, openFile, panel, saveFile, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
@@ -11,7 +12,7 @@ import { Panels } from './Panels';
 import { Stage } from './stage';
 
 const TOOLS: [Tool, string, string][] = [
-  ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill', 'g'], ['line', 'Line', 'l'], ['rect', 'Box', 'r'],
+  ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill', 'g'], ['select', 'Select', 's'], ['line', 'Line', 'l'], ['rect', 'Box', 'r'],
   ['ellipse', 'Circle', 'c'], ['text', 'Text', 't'], ['picker', 'Pick colour', 'i'], ['hand', 'Move view', 'h'],
 ];
 const SIZES = [1, 2, 3, 4, 6, 8, 12, 16];
@@ -48,6 +49,10 @@ function StageView() {
       if (e.ctrlKey || e.metaKey) {
         if (key === 'z') { e.preventDefault(); if (e.shiftKey) editor.redo(); else editor.undo(); }
         if (key === 'y') { e.preventDefault(); editor.redo(); }
+        if (key === 'a') { e.preventDefault(); editor.selectAll(); }
+        if (key === 'c') editor.copy();
+        if (key === 'x') editor.cut();
+        if (key === 'v') editor.pasteCopy();
         if (key === 's') { e.preventDefault(); void saveFile(); }
         return;
       }
@@ -56,9 +61,13 @@ function StageView() {
       const bigger = (by: number) => SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(editor.size.value) + by))];
       const step = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
       const text = editor.activeText.value;
+      const area = editor.activeSelection.value;
       if (text && step) { e.preventDefault(); editor.editText({ x: text.x + step[0], y: text.y + step[1] }); }
       else if (text && (key === 'delete' || key === 'backspace')) { e.preventDefault(); editor.deleteText(); }
       else if (text && key === 'escape') editor.selectText(null);
+      else if (area && step) { e.preventDefault(); editor.moveSelection(step[0], step[1]); }
+      else if (area && (key === 'delete' || key === 'backspace')) { e.preventDefault(); editor.deleteSelection(); }
+      else if (area && key === 'escape') editor.deselect();
       else if (key === ' ') { if (!(e.target instanceof HTMLButtonElement)) { e.preventDefault(); s.spaceHeld = true; } }
       else if (tool) editor.tool.value = tool[0];
       else if (key === '[') editor.size.value = bigger(-1);
@@ -119,6 +128,31 @@ function TextOptions() {
   );
 }
 
+function SelectOptions() {
+  useSignals();
+  const area = editor.activeSelection.value;
+  const paste = editor.clipboard.value && <button type="button" onClick={() => editor.pasteCopy()}>Paste</button>;
+  if (!area) return (
+    <>
+      {paste}
+      <button type="button" onClick={() => editor.selectAll()}>Select all</button>
+      <p>Drag to select an area</p>
+    </>
+  );
+  return (
+    <>
+      <button type="button" onClick={() => editor.copy()}>Copy</button>
+      {paste}
+      <button type="button" onClick={() => editor.cut()}>Cut</button>
+      <button type="button" onClick={() => editor.deleteSelection()}>Delete</button>
+      <button type="button" aria-label="Flip selection left–right" onClick={() => editor.transformSelection(flipHorizontal)}>Flip ↔</button>
+      <button type="button" aria-label="Flip selection up–down" onClick={() => editor.transformSelection(flipVertical)}>Flip ↕</button>
+      <button type="button" onClick={() => editor.transformSelection(rotate)}>Rotate</button>
+      <button type="button" onClick={() => editor.deselect()}>Deselect</button>
+    </>
+  );
+}
+
 /** Settings for the chosen tool. */
 function Options() {
   useSignals();
@@ -137,6 +171,7 @@ function Options() {
         <Toggle on={!editor.connected.value} label="Every matching pixel" set={() => { editor.connected.value = false; }} />
       </>}
       {tool === 'text' && <TextOptions />}
+      {tool === 'select' && <SelectOptions />}
       {tool === 'picker' && <p>Tap a pixel to use its colour</p>}
       {tool === 'hand' && <p>Drag to move. Two fingers work with any tool.</p>}
       {brush && <span className="sizes" role="group" aria-label="Size in pixels">
@@ -175,7 +210,7 @@ export function App() {
       <ColorBar />
       <nav className="tools" aria-label="Tools">
         {TOOLS.map(([id, label, key]) => (
-          <button type="button" key={id} aria-label={label} title={`${label} (${key.toUpperCase()})`} aria-pressed={editor.tool.value === id}
+          <button type="button" key={id} data-tool={id} aria-label={label} title={`${label} (${key.toUpperCase()})`} aria-pressed={editor.tool.value === id}
             onClick={() => { editor.tool.value = id; }}><Icon name={id} /></button>
         ))}
       </nav>

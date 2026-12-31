@@ -71,6 +71,15 @@ function remap(r: Raster, from: (x: number, y: number) => [number, number]): Ras
 export const flipHorizontal = (r: Raster) => remap(r, (x, y) => [r.width - 1 - x, y]);
 export const flipVertical = (r: Raster) => remap(r, (x, y) => [x, r.height - 1 - y]);
 
+/** A quarter turn clockwise. Width and height trade places. */
+export function rotate(r: Raster): Raster {
+  const out = createRaster(r.height, r.width);
+  const src = new Uint32Array(r.data.buffer);
+  const dst = new Uint32Array(out.data.buffer);
+  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) dst[x * out.width + r.height - 1 - y] = src[y * r.width + x];
+  return out;
+}
+
 /** Shifts the picture; pixels that leave one side come back on the other. */
 export function nudge(r: Raster, dx: number, dy: number): Raster {
   const mod = (n: number, m: number) => ((n % m) + m) % m;

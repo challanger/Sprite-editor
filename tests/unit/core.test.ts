@@ -5,7 +5,7 @@ import { checkSize, frameOrigin, gridFor, leftover, readFrame, rebuild } from '.
 import { History, type Doc } from '../../src/core/history';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../../src/core/palette';
 import { phaserCode, textureKey } from '../../src/core/phaser';
-import { createRaster, crop, flipHorizontal, flipVertical, nudge, paste } from '../../src/core/raster';
+import { createRaster, crop, flipHorizontal, flipVertical, nudge, paste, rotate } from '../../src/core/raster';
 import { bitmapText } from '../../src/core/text';
 import { fitView, keepVisible, pinch, toPixel, zoomAt } from '../../src/core/view';
 import { BLUE, picture, RED, show } from './helpers';
@@ -41,6 +41,9 @@ describe('raster', () => {
     paste(target, p, 2, 1);
     paste(target, p, -1, 0);
     expect(show(target)).toEqual(['b..', '..r']);
+  });
+  test('a quarter turn goes clockwise and trades the sides', () => {
+    expect(show(rotate(picture('rb.', '..r')))).toEqual(['.r', '.b', 'r.']);
   });
   test('flip and nudge', () => {
     expect(show(flipHorizontal(p))).toEqual(['br', '..']);
@@ -164,13 +167,13 @@ describe('grid', () => {
 });
 
 test('history undoes, redoes, and forgets the oldest step when memory runs out', () => {
-  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, texts: [] };
-  const texts = { before: [], after: [] };
+  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, texts: [], selection: null };
+  const rest = { texts: { before: [], after: [] }, selection: { before: null, after: null } };
   const h = new History(40); // each step below costs 16 bytes
   let now = createRaster(2, 1);
   for (const row of ['r.', 'rr', 'rb']) {
     const after = picture(row);
-    h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after, texts });
+    h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after, ...rest });
     paste(doc.sheet, after, 0, 0);
     now = after;
   }
@@ -180,7 +183,7 @@ test('history undoes, redoes, and forgets the oldest step when memory runs out',
   expect(h.undo(doc)).toBeNull();
   h.redo(doc);
   expect(show(doc.sheet)).toEqual(['rr']);
-  h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after: now, texts });
+  h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after: now, ...rest });
   expect(h.canRedo).toBe(false);
 });
 

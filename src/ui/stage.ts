@@ -1,6 +1,7 @@
 import { effect } from '@preact/signals-core';
 import type { Point } from '../core/draw';
 import { readFrame } from '../core/grid';
+import type { Rect } from '../core/selection';
 import { fitView, keepVisible, pinch, toPixel, zoomAt, type View } from '../core/view';
 import type { Editor } from '../state/editor';
 import { toCanvas } from '../storage/images';
@@ -61,7 +62,7 @@ export class Stage {
     let shown = '';
     this.cleanup.push(effect(() => {
       const e = editor;
-      void [e.rev.value, e.frame.value, e.onion.value, e.mirror.value, e.tool.value, e.size.value, e.activeText.value];
+      void [e.rev.value, e.frame.value, e.onion.value, e.mirror.value, e.tool.value, e.size.value, e.activeText.value, e.activeSelection.value];
       const now = `${e.fileName.value} ${e.grid.frameWidth} ${e.grid.frameHeight}`;
       if (now !== shown) { shown = now; this.fit(); }
       this.redraw();
@@ -202,7 +203,9 @@ export class Stage {
     ctx.stroke();
 
     const text = editor.textBox();
-    if (text) this.textOutline(text);
+    if (text) this.outline(text, 4);
+    const selected = editor.selectionBox();
+    if (selected) this.outline(selected, 0);
 
     if (this.hover && editor.tool.value !== 'hand') {
       this.cursor(this.hover);
@@ -230,9 +233,9 @@ export class Stage {
     ctx.stroke();
   }
 
-  private textOutline(t: { x: number; y: number; width: number; height: number }): void {
+  private outline(t: Rect, room: number): void {
     const { ctx, view } = this;
-    const box = [view.x + t.x * view.scale - 4, view.y + t.y * view.scale - 4, t.width * view.scale + 8, t.height * view.scale + 8] as const;
+    const box = [view.x + t.x * view.scale - room, view.y + t.y * view.scale - room, t.width * view.scale + room * 2, t.height * view.scale + room * 2] as const;
     ctx.lineWidth = 4;
     ctx.strokeStyle = 'rgba(255,255,255,.9)';
     ctx.strokeRect(...box);

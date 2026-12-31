@@ -135,6 +135,49 @@ test('text can be restyled, edited, moved and deleted after it is placed', async
   expect((await inked()).n).toBe(styled.n);
 });
 
+test('selects a part, moves it, and copies it to another frame', async ({ page }) => {
+  await blank(page, 16, 2);
+  await setHex(page, '#ff0000');
+  await tool(page, 'Box');
+  await page.getByRole('button', { name: 'Filled' }).click();
+  await drag(page, [2, 2], [4, 4]);
+  await tool(page, 'Select');
+  await drag(page, [1, 1], [5, 5]);
+  await drag(page, [3, 3], [9, 8]);
+  const red = 'ff0000ff';
+  let png = await save(page);
+  expect([png.at(3, 3), png.at(8, 7), png.at(10, 9), png.at(7, 7)]).toEqual([CLEAR, red, red, CLEAR]);
+
+  await page.getByRole('button', { name: 'Copy', exact: true }).click();
+  await frames(page).nth(1).click();
+  await page.getByRole('button', { name: 'Paste' }).click();
+  await page.getByRole('button', { name: 'Deselect' }).click();
+  png = await save(page);
+  expect([png.at(8, 7), png.at(16 + 8, 7), png.at(16 + 10, 9)]).toEqual([red, red, red]);
+
+  await page.getByRole('button', { name: 'Select all' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  png = await save(page);
+  expect([png.at(8, 7), png.at(16 + 8, 7)]).toEqual([red, CLEAR]);
+});
+
+test('keyboard shortcuts work on a selection', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'for a desktop keyboard');
+  await blank(page, 16);
+  await setHex(page, '#ff0000');
+  await drag(page, [2, 2]);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await page.keyboard.press('ArrowDown');
+  let png = await save(page);
+  expect([png.at(2, 2), png.at(3, 2), png.at(3, 3)]).toEqual([CLEAR, 'ff0000ff', 'ff0000ff']);
+  await page.keyboard.press('Delete');
+  png = await save(page);
+  expect([png.at(3, 2), png.at(3, 3)]).toEqual(['ff0000ff', CLEAR]);
+});
+
 test('every font offers every whole size, and keeps the size when the font changes', async ({ page }) => {
   await tool(page, 'Text');
   const [font, size] = [page.getByLabel('Font', { exact: true }), page.getByLabel('Font size')];

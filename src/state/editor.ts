@@ -6,11 +6,12 @@ import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replac
 import { frameOrigin, gridFor, readFrame, rebuild, singleFrame, type FrameSize, type Grid } from '../core/grid';
 import { History, type Doc } from '../core/history';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../core/palette';
-import { cloneRaster, createRaster, getPixel, paste, sameRaster, type Raster } from '../core/raster';
+import { cloneRaster, createRaster, crop, getPixel, paste, sameRaster, type Raster } from '../core/raster';
+import { contains, holdInside, lift, overlap, settle, type Rect, type Selection } from '../core/selection';
 import { bitmapText, type FontName } from '../core/text';
 import { relayText, textAt, type DrawText, type TextItem, type TextSpec } from '../core/textLayer';
 
-export type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'text' | 'picker' | 'hand';
+export type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'text' | 'picker' | 'select' | 'hand';
 export interface KeyValue { getItem(key: string): string | null; setItem(key: string, value: string): void }
 export interface Pending { fileName: string; sheet: Raster; guesses: Guess[]; isNew: boolean }
 
@@ -21,7 +22,7 @@ const STARTER = ['#1a1c2c', '#b13e53', '#ef7d57', '#ffcd75', '#38b764', '#3b5dc9
 
 export class Editor {
   // The sheet is changed in place for speed. `rev` goes up on every change, so views read it to stay current.
-  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [] };
+  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [], selection: null };
   readonly rev = signal(0);
   readonly fileName = signal('sprite.png');
   readonly unsaved = signal(false);
@@ -46,6 +47,15 @@ export class Editor {
     return this.doc.texts.find((t) => t.id === this.selectedText.value && t.frame === this.frame.value) ?? null;
   });
 
+  /** The selected area, while the select tool is on and its frame is showing. */
+  readonly activeSelection = computed<Selection | null>(() => {
+    void this.rev.value;
+    const s = this.doc.selection;
+    return this.tool.value === 'select' && s?.frame === this.frame.value ? s : null;
+  });
+  /** What was last copied and where it was. It outlives the file, so parts can go from one sprite to another. */
+  readonly clipboard = signal<{ pixels: Raster; x: number; y: number } | null>(null);
+
   // Hue and saturation are kept apart from the colour, because black and grey would forget them.
   readonly hsv = signal<Hsv>({ h: 0, s: 0, v: 0 });
   readonly alpha = signal(255);
@@ -69,6 +79,8 @@ export class Editor {
   private last: Point = { x: 0, y: 0 };
   /** The text being placed or dragged, and the frame's texts with it at its new spot. */
   private held: { item: Omit<TextItem, 'at' | 'under' | 'width' | 'height'>; grab: Point; isNew: boolean; texts: TextItem[] } | null = null;
+  /** The area being drawn (`grab` is null) or dragged with the select tool. */
+  private area: { grab: Point | null; next: Selection | null } | null = null;
   private nextTextId = 1;
   private editRun = 0;
 
@@ -108,7 +120,7 @@ export class Editor {
     const grid = gridFor(p.sheet.width, p.sheet.height, size);
     if (p.isNew) this.load(p.sheet, grid, p.fileName);
     else {
-      this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [] }, 0); // text positions belong to the old frames
+      this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [], selection: null }, 0); // text positions belong to the old frames
       this.playAll();
     }
     this.pending.value = null;
@@ -117,7 +129,7 @@ export class Editor {
   load(sheet: Raster, grid: Grid, fileName: string, unsaved = false): void {
     batch(() => {
       this.cancelStroke();
-      this.doc = { sheet, grid, texts: [] };
+      this.doc = { sheet, grid, texts: [], selection: null };
       this.selectedText.value = null;
       this.history.clear();
       this.fileName.value = fileName;
@@ -187,6 +199,7 @@ export class Editor {
   beginStroke(p: Point, slack = 0): void {
     if (this.tool.value === 'hand') return;
     if (this.tool.value === 'text' && !this.grabText(p, slack)) return;
+    if (this.tool.value === 'select') this.grabArea(p, slack);
     this.base = readFrame(this.doc.sheet, this.doc.grid, this.frame.value);
     this.work = cloneRaster(this.base);
     this.start = this.last = p;
@@ -221,9 +234,7 @@ export class Editor {
         // Text ignores the mirror, which would make it unreadable.
         const held = this.held!;
         const { width, height } = this.drawText(held.item.text, held.item.font, held.item.size);
-        const { frameWidth, frameHeight } = this.doc.grid;
-        const hold = (n: number, length: number, room: number) => Math.max(1 - length, Math.min(room - 1, n)); // never fully outside
-        held.item = { ...held.item, x: hold(p.x - held.grab.x, width, frameWidth), y: hold(p.y - held.grab.y, height, frameHeight) };
+        held.item = { ...held.item, ...holdInside({ x: p.x - held.grab.x, y: p.y - held.grab.y, width, height }, work.width, work.height) };
         const here = this.textsHere();
         const from = here.find((t) => t.id === held.item.id);
         // A tap only selects. Drawing the text again would undo anything painted over it.
@@ -239,6 +250,9 @@ export class Editor {
           if (c.a) this.setColor(c);
         }
         break;
+      case 'select':
+        this.dragArea(p);
+        break;
       case 'fill': // waits for the finger to lift, so a pinch never fills by accident
       case 'hand':
         break;
@@ -247,12 +261,16 @@ export class Editor {
   }
 
   endStroke(): void {
-    const { work, base, held } = this;
+    const { work, base, held, area } = this;
     if (!work || !base) return;
     const tool = this.tool.value;
     if (tool === 'fill' && this.inside(this.last))
       (this.connected.value ? floodFill : replaceColor)(work, this.last.x, this.last.y, this.color.value);
-    this.work = this.base = this.held = null;
+    this.work = this.base = this.held = this.area = null;
+    if (area) {
+      this.commitSelection(base, work, area.next);
+      return;
+    }
     if (sameRaster(work, base)) return;
     if (tool !== 'eraser' && (!held || held.isNew)) {
       this.recent.value = addRecent(this.recent.value, this.hex.value);
@@ -262,15 +280,138 @@ export class Editor {
     if (held) this.selectText(held.texts.find((t) => t.id === held.item.id) ?? null);
   }
 
-  cancelStroke(): void { this.work = this.base = this.held = null; }
+  cancelStroke(): void { this.work = this.base = this.held = this.area = null; }
 
-  private commitFrame(before: Raster, after: Raster, texts = this.doc.texts, merge?: string): void {
+  /** Any change not made to the selection itself leaves the area marked but no longer floating. */
+  private commitFrame(before: Raster, after: Raster, texts = this.doc.texts, merge?: string,
+    selection: Selection | null = this.doc.selection && { ...this.doc.selection, lifted: null }): void {
     const { x, y } = frameOrigin(this.doc.sheet.width, this.doc.grid, this.frame.value);
-    this.history.push({ kind: 'patch', frame: this.frame.value, x, y, before, after, texts: { before: this.doc.texts, after: texts }, merge });
+    this.history.push({ kind: 'patch', frame: this.frame.value, x, y, before, after, texts: { before: this.doc.texts, after: texts }, selection: { before: this.doc.selection, after: selection }, merge });
     paste(this.doc.sheet, after, x, y);
-    this.doc = { ...this.doc, texts };
+    this.doc = { ...this.doc, texts, selection };
     this.touched();
   }
+
+  // Selection
+
+  private grabArea(p: Point, slack: number): void {
+    const s = this.activeSelection.value;
+    // The slack is only for areas too small to hit; around a larger one it would block starting a new area.
+    const reach = s && Math.min(s.width, s.height) <= slack * 2 ? slack : 0;
+    this.area = s && contains(s, p, reach) ? { grab: { x: p.x - s.x, y: p.y - s.y }, next: s } : { grab: null, next: null };
+  }
+
+  private dragArea(p: Point): void {
+    const area = this.area!;
+    const work = this.work!;
+    const whole = { x: 0, y: 0, width: work.width, height: work.height };
+    if (!area.grab) {
+      const x0 = Math.max(0, Math.min(this.start.x, p.x));
+      const y0 = Math.max(0, Math.min(this.start.y, p.y));
+      const box = { x: x0, y: y0, width: Math.min(work.width, Math.max(this.start.x, p.x) + 1) - x0, height: Math.min(work.height, Math.max(this.start.y, p.y) + 1) - y0 };
+      const tap = p.x === this.start.x && p.y === this.start.y;
+      area.next = !tap && overlap(box, whole) ? { ...box, frame: this.frame.value, lifted: null } : null;
+      return;
+    }
+    const s = area.next!;
+    const to = holdInside({ ...s, x: p.x - area.grab.x, y: p.y - area.grab.y }, work.width, work.height);
+    if (to.x === s.x && to.y === s.y) return;
+    const lifted = s.lifted ?? lift(this.base!, s);
+    area.next = { ...s, ...to, lifted };
+    work.data.set(settle(lifted, to.x, to.y).data);
+  }
+
+  private commitSelection(before: Raster, after: Raster, next: Selection | null): void {
+    if (sameRaster(before, after)) {
+      this.doc = { ...this.doc, selection: next };
+      this.rev.value++;
+    } else this.commitFrame(before, after, this.textsOutside(this.doc.selection), undefined, next);
+  }
+
+  /** Letters picked up with an area become ordinary pixels. Left editable, they would reappear where they were. */
+  private textsOutside(area: Selection | null): TextItem[] {
+    if (!area || area.lifted) return this.doc.texts;
+    return this.doc.texts.filter((t) => t.frame !== area.frame || !overlap(t, area));
+  }
+
+  selectAll(): void {
+    this.cancelStroke();
+    this.tool.value = 'select';
+    const { frameWidth: width, frameHeight: height } = this.doc.grid;
+    this.setSelection({ x: 0, y: 0, width, height, frame: this.frame.value, lifted: null });
+  }
+
+  deselect(): void {
+    this.cancelStroke();
+    this.setSelection(null);
+  }
+
+  private setSelection(selection: Selection | null): void {
+    this.doc = { ...this.doc, selection };
+    this.rev.value++;
+  }
+
+  copy(): void {
+    const s = this.activeSelection.value;
+    if (!s) return;
+    // A floating piece is copied by itself, without what lies under it, and with any part past the edge.
+    this.clipboard.value = { x: s.x, y: s.y, pixels: s.lifted?.pixels ?? crop(this.current(), s.x, s.y, s.width, s.height) };
+  }
+
+  cut(): void {
+    this.copy();
+    this.deleteSelection();
+  }
+
+  deleteSelection(): void {
+    this.changeSelection(() => null);
+  }
+
+  /** Pastes at the place it was copied from, so a part lands in the same spot on another frame. */
+  pasteCopy(): void {
+    const c = this.clipboard.value;
+    if (!c) return;
+    this.cancelStroke();
+    this.tool.value = 'select';
+    const under = this.current();
+    const { width, height } = c.pixels;
+    const at = holdInside({ x: c.x, y: c.y, width, height }, under.width, under.height);
+    const lifted = { pixels: c.pixels, under };
+    this.commitFrame(under, settle(lifted, at.x, at.y), this.doc.texts, undefined, { ...at, width, height, frame: this.frame.value, lifted });
+  }
+
+  /** Flips or turns the selected part around its middle. */
+  transformSelection(change: (r: Raster) => Raster): void {
+    this.changeSelection((s, lifted) => {
+      const pixels = change(lifted.pixels);
+      const { width, height } = pixels;
+      return { x: s.x + Math.floor((s.width - width) / 2), y: s.y + Math.floor((s.height - height) / 2), width, height, pixels };
+    });
+  }
+
+  moveSelection(dx: number, dy: number): void {
+    this.changeSelection((s, { pixels }) => ({ ...s, x: s.x + dx, y: s.y + dy, pixels }));
+  }
+
+  private changeSelection(change: (s: Selection, lifted: NonNullable<Selection['lifted']>) => (Rect & { pixels: Raster }) | null): void {
+    this.cancelStroke();
+    const s = this.activeSelection.value;
+    if (!s) return;
+    const before = this.current();
+    const lifted = s.lifted ?? lift(before, s);
+    const next = change(s, lifted);
+    if (!next) {
+      this.commitSelection(before, lifted.under, null);
+      return;
+    }
+    const { pixels, width, height } = next;
+    const at = holdInside(next, before.width, before.height);
+    const floating = { pixels, under: lifted.under };
+    this.commitSelection(before, settle(floating, at.x, at.y), { ...at, width, height, frame: s.frame, lifted: floating });
+  }
+
+  /** Where to draw the selection's outline, following it during a drag. */
+  selectionBox(): Rect | null { return this.area ? this.area.next : this.activeSelection.value; }
 
   // Text
 
@@ -430,7 +571,7 @@ export class Editor {
         const frame = renumber(t.frame);
         return frame === null ? [] : { ...t, frame };
       });
-      this.replaceDoc({ ...rebuild(this.doc.sheet, this.doc.grid, frames), texts: [...texts, ...extra] }, select);
+      this.replaceDoc({ ...rebuild(this.doc.sheet, this.doc.grid, frames), texts: [...texts, ...extra], selection: null }, select);
       if (everything) this.playAll();
       else this.playing.value = playing;
     });
