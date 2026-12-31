@@ -1,0 +1,53 @@
+import type { Grid } from './grid';
+import { paste, type Raster } from './raster';
+
+export interface Doc { sheet: Raster; grid: Grid }
+export type Entry =
+  | { kind: 'patch'; frame: number; x: number; y: number; before: Raster; after: Raster }
+  | { kind: 'state'; frame: number; before: Doc; after: Doc };
+
+const sizeOf = (e: Entry) =>
+  e.kind === 'patch' ? e.before.data.length * 2 : e.before.sheet.data.length + e.after.sheet.data.length;
+
+/** Undo history, limited by memory rather than by number of steps, because phones run out first. */
+export class History {
+  private past: Entry[] = [];
+  private future: Entry[] = [];
+  constructor(private readonly maxBytes = 64 * 1024 * 1024) {}
+
+  get canUndo(): boolean { return this.past.length > 0; }
+  get canRedo(): boolean { return this.future.length > 0; }
+
+  push(e: Entry): void {
+    this.past.push(e);
+    this.future = [];
+    let total = this.past.reduce((n, x) => n + sizeOf(x), 0);
+    while (total > this.maxBytes && this.past.length > 1) total -= sizeOf(this.past.shift()!);
+  }
+
+  undo(doc: Doc): { doc: Doc; frame: number } | null {
+    const e = this.past.pop();
+    if (!e) return null;
+    this.future.push(e);
+    return { doc: apply(doc, e, 'before'), frame: e.frame };
+  }
+
+  redo(doc: Doc): { doc: Doc; frame: number } | null {
+    const e = this.future.pop();
+    if (!e) return null;
+    this.past.push(e);
+    return { doc: apply(doc, e, 'after'), frame: e.frame };
+  }
+
+  clear(): void { this.past = []; this.future = []; }
+}
+
+function apply(doc: Doc, e: Entry, side: 'before' | 'after'): Doc {
+  if (e.kind === 'state') {
+    // Patches write into the live sheet, so the stored copy must stay separate from it.
+    const { sheet, grid } = e[side];
+    return { sheet: { ...sheet, data: sheet.data.slice() }, grid };
+  }
+  paste(doc.sheet, e[side], e.x, e.y);
+  return doc;
+}

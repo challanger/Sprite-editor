@@ -1,0 +1,161 @@
+import { useSignal } from '@preact/signals-react';
+import { useSignals } from '@preact/signals-react/runtime';
+import { useEffect, useRef } from 'react';
+import type { Tool } from '../state/editor';
+import { editor, notice, openBlob, openFile, panel, saveFile, wide } from './app-state';
+import { ColorBar, ColorPanel } from './Color';
+import { FrameStrip, PreviewPanel } from './Frames';
+import { Icon } from './icons';
+import { Panels } from './Panels';
+import { Stage } from './stage';
+
+const TOOLS: [Tool, string, string][] = [
+  ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill', 'g'], ['line', 'Line', 'l'], ['rect', 'Box', 'r'],
+  ['ellipse', 'Circle', 'c'], ['text', 'Text', 't'], ['picker', 'Pick colour', 'i'], ['hand', 'Move view', 'h'],
+];
+const SIZES = [1, 2, 3, 4, 6, 8, 12, 16];
+
+function TopBar() {
+  useSignals();
+  return (
+    <header className="top">
+      <button type="button" className="icon" aria-label="Menu" onClick={() => { panel.value = 'menu'; }}><Icon name="menu" /></button>
+      <button type="button" className="icon" aria-label="Open image" onClick={() => void openFile()}><Icon name="open" /></button>
+      <h1>{editor.fileName.value}{editor.unsaved.value && <span aria-label=", not saved"> •</span>}</h1>
+      <button type="button" className="icon" aria-label="Undo" disabled={!editor.canUndo.value} onClick={() => editor.undo()}><Icon name="undo" /></button>
+      <button type="button" className="icon" aria-label="Redo" disabled={!editor.canRedo.value} onClick={() => editor.redo()}><Icon name="redo" /></button>
+      {!wide.value && <button type="button" className="icon" aria-label="Preview animation" onClick={() => { panel.value = 'preview'; }}><Icon name="play" /></button>}
+      <button type="button" className="icon main" aria-label="Save as PNG" onClick={() => void saveFile()}><Icon name="save" /></button>
+    </header>
+  );
+}
+
+function StageView() {
+  useSignals();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<Stage | undefined>(undefined);
+  const zoom = useSignal(1);
+  useEffect(() => {
+    const s = new Stage(canvas.current!, editor);
+    stage.current = s;
+    s.onZoom = (z) => { zoom.value = z; };
+    s.fit();
+    const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('input, dialog');
+    const down = (e: KeyboardEvent) => {
+      if (typing(e)) return;
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (key === 'z') { e.preventDefault(); if (e.shiftKey) editor.redo(); else editor.undo(); }
+        if (key === 'y') { e.preventDefault(); editor.redo(); }
+        if (key === 's') { e.preventDefault(); void saveFile(); }
+        return;
+      }
+      if (e.altKey) return;
+      const tool = TOOLS.find(([, , k]) => k === key);
+      const bigger = (by: number) => SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(editor.size.value) + by))];
+      if (key === ' ') { if (!(e.target instanceof HTMLButtonElement)) { e.preventDefault(); s.spaceHeld = true; } }
+      else if (tool) editor.tool.value = tool[0];
+      else if (key === '[') editor.size.value = bigger(-1);
+      else if (key === ']') editor.size.value = bigger(1);
+      else if (key === ',') editor.select(editor.frame.value - 1);
+      else if (key === '.') editor.select(editor.frame.value + 1);
+      else if (key === '+' || key === '=') s.zoom(1.5);
+      else if (key === '-') s.zoom(1 / 1.5);
+      else if (key === '0') s.fit();
+    };
+    const up = (e: KeyboardEvent) => { if (e.key === ' ') s.spaceHeld = false; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { s.destroy(); window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, []);
+  return (
+    <main className="stage">
+      <canvas ref={canvas} id="stage" aria-label="Drawing area" data-tool={editor.tool.value} />
+      <div className="zoom" role="group" aria-label="Zoom">
+        <button type="button" className="icon" aria-label="Zoom out" onClick={() => stage.current!.zoom(1 / 1.5)}><Icon name="minus" /></button>
+        <output aria-label="Zoom level">{Math.round(zoom.value * 100)}%</output>
+        <button type="button" className="icon" aria-label="Zoom in" onClick={() => stage.current!.zoom(1.5)}><Icon name="plus" /></button>
+        <button type="button" className="icon" aria-label="Fit to screen" onClick={() => stage.current!.fit()}><Icon name="fit" /></button>
+      </div>
+      {notice.value && <p className="notice" role="status">{notice.value}</p>}
+    </main>
+  );
+}
+
+function Toggle({ on, label, set }: { on: boolean; label: string; set: (on: boolean) => void }) {
+  useSignals();
+  return <button type="button" aria-pressed={on} onClick={() => set(!on)}>{label}</button>;
+}
+
+/** Settings for the chosen tool. */
+function Options() {
+  useSignals();
+  const tool = editor.tool.value;
+  const mirror = editor.mirror.value;
+  const shape = tool === 'rect' || tool === 'ellipse';
+  const brush = shape ? !editor.filled.value : ['pencil', 'eraser', 'line'].includes(tool);
+  return (
+    <div className="options strip" role="group" aria-label={`${TOOLS.find(([t]) => t === tool)![1]} settings`}>
+      {shape && <>
+        <Toggle on={editor.filled.value} label="Filled" set={(v) => { editor.filled.value = v; }} />
+        <Toggle on={editor.equal.value} label={tool === 'rect' ? 'Square' : 'Perfect circle'} set={(v) => { editor.equal.value = v; }} />
+      </>}
+      {tool === 'fill' && <>
+        <Toggle on={editor.connected.value} label="Touching area" set={() => { editor.connected.value = true; }} />
+        <Toggle on={!editor.connected.value} label="Every matching pixel" set={() => { editor.connected.value = false; }} />
+      </>}
+      {tool === 'text' && <>
+        <input id="text" aria-label="Text to add" value={editor.text.value} maxLength={40} onChange={(e) => { editor.text.value = e.currentTarget.value; }} />
+        <Toggle on={editor.font.value === 'small'} label="Tiny letters" set={(v) => { editor.font.value = v ? 'small' : 'regular'; }} />
+        {[1, 2, 3].map((n) => <Toggle key={n} on={editor.textScale.value === n} label={`${n}×`} set={() => { editor.textScale.value = n; }} />)}
+      </>}
+      {tool === 'picker' && <p>Tap a pixel to use its colour</p>}
+      {tool === 'hand' && <p>Drag to move. Two fingers work with any tool.</p>}
+      {brush && <span className="sizes" role="group" aria-label="Size in pixels">
+        {SIZES.map((n) => (
+          <button type="button" key={n} aria-label={`Size ${n}`} aria-pressed={editor.size.value === n} onClick={() => { editor.size.value = n; }}>{n}</button>
+        ))}
+      </span>}
+      {(brush || shape) && <>
+        <Toggle on={mirror.x} label="Mirror ↔" set={(x) => { editor.mirror.value = { ...mirror, x }; }} />
+        <Toggle on={mirror.y} label="Mirror ↕" set={(y) => { editor.mirror.value = { ...mirror, y }; }} />
+      </>}
+      <Toggle on={editor.onion.value} label="Show previous frame" set={(v) => { editor.onion.value = v; }} />
+    </div>
+  );
+}
+
+export function App() {
+  useSignals();
+  useEffect(() => {
+    const over = (e: DragEvent) => e.preventDefault();
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      const file = e.dataTransfer?.files[0];
+      if (file) void openBlob(file.name, file);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
+  }, []);
+  return (
+    <div className="app">
+      <TopBar />
+      <StageView />
+      <FrameStrip />
+      <Options />
+      <ColorBar />
+      <nav className="tools" aria-label="Tools">
+        {TOOLS.map(([id, label, key]) => (
+          <button type="button" key={id} aria-label={label} title={`${label} (${key.toUpperCase()})`} aria-pressed={editor.tool.value === id}
+            onClick={() => { editor.tool.value = id; }}><Icon name={id} /></button>
+        ))}
+      </nav>
+      {wide.value && <aside>
+        <section aria-label="Colour"><h2>Colour</h2><ColorPanel /></section>
+        <section aria-label="Preview"><h2>Preview</h2><PreviewPanel /></section>
+      </aside>}
+      <Panels />
+    </div>
+  );
+}

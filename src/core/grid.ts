@@ -1,0 +1,73 @@
+import { createRaster, crop, paste, type Raster } from './raster';
+
+/** Same meaning as Phaser's spritesheet config: margin before the first frame, spacing between frames. */
+export interface Grid { frameWidth: number; frameHeight: number; margin: number; spacing: number; count: number }
+export type FrameSize = Omit<Grid, 'count'>;
+
+/** Phaser's own column and row arithmetic, so frame numbers here match frame numbers in the game. */
+export function layout(width: number, height: number, g: FrameSize): { columns: number; rows: number } {
+  const along = (length: number, size: number) =>
+    size > 0 ? Math.max(0, Math.floor((length - g.margin + g.spacing) / (size + g.spacing))) : 0;
+  return { columns: along(width, g.frameWidth), rows: along(height, g.frameHeight) };
+}
+
+export function gridFor(width: number, height: number, size: FrameSize): Grid {
+  const { columns, rows } = layout(width, height, size);
+  return { ...size, count: columns * rows };
+}
+
+export const singleFrame = (width: number, height: number): Grid =>
+  ({ frameWidth: width, frameHeight: height, margin: 0, spacing: 0, count: 1 });
+
+export function checkSize(width: number, height: number, g: FrameSize): string | null {
+  const whole = [g.frameWidth, g.frameHeight, g.margin, g.spacing].every(Number.isInteger);
+  if (!whole || g.frameWidth < 1 || g.frameHeight < 1) return 'Enter a whole number of at least 1 for the frame width and height.';
+  if (g.margin < 0 || g.spacing < 0) return 'Margin and spacing cannot be negative.';
+  const { columns, rows } = layout(width, height, g);
+  if (columns * rows < 1) return `A frame this size does not fit in a ${width} × ${height} image.`;
+  if (columns * rows > 2048) return `That makes ${columns * rows} frames. The most this editor opens is 2048.`;
+  return null;
+}
+
+/** Pixels at the right and bottom that no frame covers. A trailing margin does not count. */
+export function leftover(width: number, height: number, g: FrameSize): { x: number; y: number } {
+  const { columns, rows } = layout(width, height, g);
+  const rest = (length: number, n: number, size: number) => {
+    const r = length - g.margin - n * size - (n - 1) * g.spacing;
+    return r === g.margin || r === g.spacing ? 0 : r;
+  };
+  return { x: rest(width, columns, g.frameWidth), y: rest(height, rows, g.frameHeight) };
+}
+
+export function frameOrigin(sheetWidth: number, g: Grid, index: number): { x: number; y: number } {
+  const columns = Math.max(1, layout(sheetWidth, 0, g).columns);
+  return {
+    x: g.margin + (index % columns) * (g.frameWidth + g.spacing),
+    y: g.margin + Math.floor(index / columns) * (g.frameHeight + g.spacing),
+  };
+}
+
+export function readFrame(sheet: Raster, g: Grid, index: number): Raster {
+  const { x, y } = frameOrigin(sheet.width, g, index);
+  return crop(sheet, x, y, g.frameWidth, g.frameHeight);
+}
+
+/** Lays a changed list of frames out again. A strip stays one row; a grid keeps its columns. */
+export function rebuild(sheet: Raster, g: Grid, frames: Raster[]): { sheet: Raster; grid: Grid } {
+  const old = layout(sheet.width, sheet.height, g);
+  const columns = old.rows <= 1 ? frames.length : old.columns;
+  const rows = old.rows <= 1 ? 1 : Math.ceil(frames.length / columns);
+  const length = (was: number, had: number, n: number, size: number) => was + (n - had) * (size + g.spacing);
+  const out = createRaster(
+    length(sheet.width, old.columns, columns, g.frameWidth),
+    length(sheet.height, old.rows, rows, g.frameHeight),
+  );
+  const grid = { ...g, count: frames.length };
+  if (columns === old.columns) paste(out, sheet, 0, 0); // keeps anything drawn between or around frames
+  const blank = createRaster(g.frameWidth, g.frameHeight);
+  for (let i = 0; i < columns * rows; i++) {
+    const { x, y } = frameOrigin(out.width, grid, i);
+    paste(out, frames[i] ?? blank, x, y);
+  }
+  return { sheet: out, grid };
+}

@@ -1,0 +1,22 @@
+import type { Doc } from '../core/history';
+
+export interface Draft extends Doc { fileName: string; unsaved: boolean }
+
+function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('sprite-editor', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('draft');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('draft', mode);
+      const request = run(tx.objectStore('draft'));
+      tx.oncomplete = () => { db.close(); resolve(request.result); };
+      tx.onabort = tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+/** Keeps the current sprite across a closed tab. Failure only costs the draft, so callers may ignore it. */
+export const saveDraft = (d: Draft) => store('readwrite', (s) => s.put(d, 'current'));
+export const loadDraft = () => store<Draft | undefined>('readonly', (s) => s.get('current'));
