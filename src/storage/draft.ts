@@ -1,6 +1,7 @@
-import type { Doc } from '../core/history';
+import type { Grid } from '../core/grid';
+import type { Raster } from '../core/raster';
 
-export interface Draft extends Doc { fileName: string; unsaved: boolean }
+export interface Draft { sheet: Raster; grid: Grid; fileName: string; unsaved: boolean }
 
 function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {

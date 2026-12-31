@@ -1,6 +1,9 @@
 import type { Point } from './draw';
+import type { TextShape } from './textLayer';
 
-export type FontName = 'small' | 'regular';
+export type BitmapFont = 'small' | 'regular';
+/** The built-in bitmap fonts, or the id of one the interface provides. */
+export type FontName = BitmapFont | (string & {});
 
 // Printable ASCII, five columns per letter, one byte per column, lowest bit at the top.
 const REGULAR =
@@ -75,10 +78,10 @@ const SMALL: Record<string, string> = {
   '_': '000000000000111',
 };
 
-const HEIGHT: Record<FontName, number> = { small: 5, regular: 8 }; // regular: 7 rows and 1 for tails such as "g"
-const WIDTH: Record<FontName, number> = { small: 3, regular: 5 };
+const HEIGHT: Record<BitmapFont, number> = { small: 5, regular: 8 }; // regular: 7 rows and 1 for tails such as "g"
+const WIDTH: Record<BitmapFont, number> = { small: 3, regular: 5 };
 
-function glyph(char: string, font: FontName): Point[] {
+function glyph(char: string, font: BitmapFont): Point[] {
   const out: Point[] = [];
   if (font === 'small') {
     const bits = SMALL[char.toUpperCase()] ?? SMALL['?'];
@@ -94,13 +97,13 @@ function glyph(char: string, font: FontName): Point[] {
   return out;
 }
 
-export function measureText(text: string, font: FontName, scale = 1): { width: number; height: number } {
+export function measureText(text: string, font: BitmapFont, scale = 1): { width: number; height: number } {
   const n = [...text].length;
   return { width: n ? (n * (WIDTH[font] + 1) - 1) * scale : 0, height: HEIGHT[font] * scale };
 }
 
 /** Pixels of a line of text with its top left at 0, 0. Bitmap letters stay sharp at sprite sizes. */
-export function textPoints(text: string, font: FontName, scale = 1): Point[] {
+export function textPoints(text: string, font: BitmapFont, scale = 1): Point[] {
   const out: Point[] = [];
   [...text].forEach((char, i) => {
     for (const p of glyph(char, font))
@@ -109,4 +112,11 @@ export function textPoints(text: string, font: FontName, scale = 1): Point[] {
           out.push({ x: (i * (WIDTH[font] + 1) + p.x) * scale + k, y: p.y * scale + j });
   });
   return out;
+}
+
+/** Built-in fonts by height in pixels. They only come in whole multiples of their own height. */
+export function bitmapText(text: string, font: FontName, size: number): TextShape {
+  const name: BitmapFont = font === 'small' ? 'small' : 'regular';
+  const scale = Math.max(1, Math.round(size / HEIGHT[name]));
+  return { ...measureText(text, name, scale), points: textPoints(text, name, scale) };
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { Tool } from '../state/editor';
 import { editor, notice, openBlob, openFile, panel, saveFile, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
+import { fontInfo, fonts, nearestSize } from './fonts';
 import { FrameStrip, PreviewPanel } from './Frames';
 import { Icon } from './icons';
 import { Panels } from './Panels';
@@ -40,7 +41,7 @@ function StageView() {
     stage.current = s;
     s.onZoom = (z) => { zoom.value = z; };
     s.fit();
-    const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('input, dialog');
+    const typing = (e: Event) => e.target instanceof HTMLElement && !!e.target.closest('input, select, dialog');
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
       const key = e.key.toLowerCase();
@@ -53,7 +54,12 @@ function StageView() {
       if (e.altKey) return;
       const tool = TOOLS.find(([, , k]) => k === key);
       const bigger = (by: number) => SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(editor.size.value) + by))];
-      if (key === ' ') { if (!(e.target instanceof HTMLButtonElement)) { e.preventDefault(); s.spaceHeld = true; } }
+      const step = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
+      const text = editor.activeText.value;
+      if (text && step) { e.preventDefault(); editor.editText({ x: text.x + step[0], y: text.y + step[1] }); }
+      else if (text && (key === 'delete' || key === 'backspace')) { e.preventDefault(); editor.deleteText(); }
+      else if (text && key === 'escape') editor.selectText(null);
+      else if (key === ' ') { if (!(e.target instanceof HTMLButtonElement)) { e.preventDefault(); s.spaceHeld = true; } }
       else if (tool) editor.tool.value = tool[0];
       else if (key === '[') editor.size.value = bigger(-1);
       else if (key === ']') editor.size.value = bigger(1);
@@ -87,6 +93,33 @@ function Toggle({ on, label, set }: { on: boolean; label: string; set: (on: bool
   return <button type="button" aria-pressed={on} onClick={() => set(!on)}>{label}</button>;
 }
 
+function TextOptions() {
+  useSignals();
+  const active = editor.activeText.value;
+  const { sizes } = fontInfo(editor.font.value);
+  void editor.rev.value;
+  const others = !active && editor.doc.texts.some((t) => t.frame === editor.frame.value);
+  return (
+    <>
+      <input id="text" aria-label={active ? 'Edit the selected text' : 'Text to add'} value={editor.text.value} maxLength={40}
+        autoComplete="off" onChange={(e) => editor.editText({ text: e.currentTarget.value })}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      <select id="font" aria-label="Font" value={editor.font.value}
+        onChange={(e) => { const font = e.currentTarget.value; editor.editText({ font, size: nearestSize(font, editor.textSize.value) }); }}>
+        {fonts().map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <select id="font-size" aria-label="Font size" value={editor.textSize.value} onChange={(e) => editor.editText({ size: Number(e.currentTarget.value) })}>
+        {sizes.map((n) => <option key={n} value={n}>{n} px</option>)}
+      </select>
+      {active && <>
+        <button type="button" onClick={() => editor.selectText(null)}>Done</button>
+        <button type="button" onClick={() => editor.deleteText()}>Delete text</button>
+      </>}
+      {others && <p>Tap a text to edit or move it</p>}
+    </>
+  );
+}
+
 /** Settings for the chosen tool. */
 function Options() {
   useSignals();
@@ -104,11 +137,7 @@ function Options() {
         <Toggle on={editor.connected.value} label="Touching area" set={() => { editor.connected.value = true; }} />
         <Toggle on={!editor.connected.value} label="Every matching pixel" set={() => { editor.connected.value = false; }} />
       </>}
-      {tool === 'text' && <>
-        <input id="text" aria-label="Text to add" value={editor.text.value} maxLength={40} onChange={(e) => { editor.text.value = e.currentTarget.value; }} />
-        <Toggle on={editor.font.value === 'small'} label="Tiny letters" set={(v) => { editor.font.value = v ? 'small' : 'regular'; }} />
-        {[1, 2, 3].map((n) => <Toggle key={n} on={editor.textScale.value === n} label={`${n}×`} set={() => { editor.textScale.value = n; }} />)}
-      </>}
+      {tool === 'text' && <TextOptions />}
       {tool === 'picker' && <p>Tap a pixel to use its colour</p>}
       {tool === 'hand' && <p>Drag to move. Two fingers work with any tool.</p>}
       {brush && <span className="sizes" role="group" aria-label="Size in pixels">

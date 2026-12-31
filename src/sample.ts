@@ -1,11 +1,11 @@
 import { parseHex } from './core/color';
 import { drawEllipse, mirrored } from './core/draw';
 import { singleFrame } from './core/grid';
-import type { Doc } from './core/history';
-import { createRaster, paste, setPixel } from './core/raster';
+import type { Grid } from './core/grid';
+import { createRaster, paste, setPixel, type Raster } from './core/raster';
 
 /** A bouncing slime, so a first visit opens on something to draw on and play. */
-export function sampleSprite(): Doc {
+export function sampleSprite(): { sheet: Raster; grid: Grid } {
   const size = 32;
   // [width, height, lift] of the body in each frame
   const poses = [[22, 16, 0], [26, 12, 0], [18, 20, 3], [20, 18, 7], [18, 20, 3], [26, 12, 0]];

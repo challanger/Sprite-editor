@@ -156,12 +156,13 @@ describe('grid', () => {
 });
 
 test('history undoes, redoes, and forgets the oldest step when memory runs out', () => {
-  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 } };
+  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, texts: [] };
+  const texts = { before: [], after: [] };
   const h = new History(40); // each step below costs 16 bytes
   let now = createRaster(2, 1);
   for (const row of ['r.', 'rr', 'rb']) {
     const after = picture(row);
-    h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after });
+    h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after, texts });
     paste(doc.sheet, after, 0, 0);
     now = after;
   }
@@ -171,7 +172,7 @@ test('history undoes, redoes, and forgets the oldest step when memory runs out',
   expect(h.undo(doc)).toBeNull();
   h.redo(doc);
   expect(show(doc.sheet)).toEqual(['rr']);
-  h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after: now });
+  h.push({ kind: 'patch', frame: 0, x: 0, y: 0, before: now, after: now, texts });
   expect(h.canRedo).toBe(false);
 });
 

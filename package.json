@@ -29,6 +29,9 @@
     "vite-plugin-singlefile": "^2.3.4"
   },
   "dependencies": {
+    "@fontsource/press-start-2p": "^6.0.1",
+    "@fontsource/silkscreen": "^6.0.0",
+    "@fontsource/tiny5": "^6.0.2",
     "@preact/signals-core": "^1.15.0",
     "@preact/signals-react": "^3.13.0",
     "react": "^19.3.1",

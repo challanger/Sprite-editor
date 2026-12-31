@@ -4,13 +4,18 @@ import { createRoot } from 'react-dom/client';
 import { sampleSprite } from './sample';
 import { loadDraft, saveDraft } from './storage/draft';
 import { App } from './ui/App';
+import { loadFonts } from './ui/fonts';
 import { editor } from './ui/app-state';
 import './style.css';
 
 async function start(): Promise<void> {
+  await loadFonts();
   const draft = await loadDraft().catch(() => undefined);
-  if (draft) editor.load({ sheet: draft.sheet, grid: draft.grid }, draft.fileName, draft.unsaved);
-  else editor.load(sampleSprite(), 'slime.png');
+  if (draft) editor.load(draft.sheet, draft.grid, draft.fileName, draft.unsaved);
+  else {
+    const { sheet, grid } = sampleSprite();
+    editor.load(sheet, grid, 'slime.png');
+  }
   createRoot(document.getElementById('app')!).render(<StrictMode><App /></StrictMode>);
 
   let timer = 0;

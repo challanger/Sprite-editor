@@ -70,8 +70,7 @@ test('text is placed around the finger', () => {
   const e = new Editor(memory());
   e.create(5, 5, 1);
   e.setHex('#f00');
-  e.text.value = 'I';
-  e.font.value = 'small';
+  e.editText({ text: 'I', font: 'small', size: 5 });
   stroke(e, 'text', [2, 2]);
   expect(frame(e)).toEqual(['.rrr.', '..r..', '..r..', '..r..', '.rrr.']);
 });
@@ -144,4 +143,118 @@ test('hue is remembered while the colour is black or grey', () => {
   expect(e.hsv.value.h).toBe(200);
   e.setHex('#808080');
   expect(e.hsv.value.h).toBe(200);
+});
+
+describe('text', () => {
+  /** One empty 9×7 frame, with the text tool ready to write a red "I" that is 3 wide and 5 high. */
+  function ready() {
+    const e = new Editor(memory());
+    e.create(9, 7, 1);
+    e.setHex('#f00');
+    e.tool.value = 'text';
+    e.editText({ text: 'I', font: 'small', size: 5 });
+    return e;
+  }
+  const letterAt = (x: number, bg = '.') => ['rrr', '.r.', '.r.', '.r.', 'rrr']
+    .map((row) => (bg.repeat(x) + row.replaceAll('.', bg)).padEnd(9, bg)).concat([bg.repeat(9), bg.repeat(9)]);
+
+  test('drags to a new place and gives back what was under it', () => {
+    const e = ready();
+    stroke(e, 'fill', [0, 0]); // red
+    e.setHex('#00f');
+    stroke(e, 'fill', [0, 0]);
+    e.setHex('#f00');
+    stroke(e, 'text', [1, 2]);
+    expect(frame(e)).toEqual(letterAt(0, 'b'));
+    stroke(e, 'text', [1, 2], [3, 2], [5, 2]);
+    expect(frame(e)).toEqual(letterAt(4, 'b'));
+    e.undo();
+    expect(frame(e)).toEqual(letterAt(0, 'b'));
+    stroke(e, 'text', [1, 2], [2, 2]); // still movable after an undo
+    expect(frame(e)).toEqual(letterAt(1, 'b'));
+  });
+
+  test('changes words, font, size and colour in place, and typing is one undo step', () => {
+    const e = ready();
+    stroke(e, 'text', [1, 2]);
+    for (const text of ['', 'L', 'LT']) e.editText({ text });
+    expect(frame(e).slice(0, 5)).toEqual(['r...rrr..', 'r....r...', 'r....r...', 'r....r...', 'rrr..r...']);
+    e.undo();
+    expect(frame(e)).toEqual(letterAt(0));
+    expect(e.text.value).toBe('I');
+    e.setHex('#00f');
+    expect(frame(e)[0]).toBe('bbb......');
+    e.editText({ font: 'regular', size: 8 });
+    expect(frame(e)[6]).toBe('.bbb.....');
+  });
+
+  test('a tap elsewhere lets go, and the next tap adds a second text', () => {
+    const e = ready();
+    stroke(e, 'text', [1, 2]);
+    expect(e.activeText.value?.text).toBe('I');
+    stroke(e, 'text', [7, 2]);
+    expect(e.activeText.value).toBeNull();
+    e.editText({ text: 'T' });
+    expect(e.doc.texts).toHaveLength(1);
+    stroke(e, 'text', [7, 2]);
+    expect(e.doc.texts.map((t) => t.text)).toEqual(['I', 'T']);
+    stroke(e, 'text', [1, 2]); // picking the first one up shows its words again
+    expect(e.text.value).toBe('I');
+    e.deleteText();
+    expect(frame(e)[0]).toBe('......rrr');
+  });
+
+  test('overlapping texts come apart cleanly', () => {
+    const e = ready();
+    stroke(e, 'text', [1, 2]);
+    e.selectText(null);
+    e.setHex('#00f');
+    stroke(e, 'text', [4, 2]);
+    const second = e.activeText.value!;
+    stroke(e, 'text', [4, 2], [2, 2]);
+    expect(frame(e)[0]).toBe('rbbb.....');
+    e.selectText(e.doc.texts[0]);
+    e.editText({ x: 6 });
+    expect(frame(e)[0]).toBe('.bbb..rrr');
+    e.selectText(e.doc.texts.find((t) => t.id === second.id)!);
+    e.editText({ x: 3 });
+    expect(frame(e)).toEqual(['...bbbrrr', '....b..r.', '....b..r.', '....b..r.', '...bbbrrr', '.........', '.........']);
+  });
+
+  test('paint over a text stays put, and only tapping the text leaves it alone', () => {
+    const e = ready();
+    stroke(e, 'text', [1, 2]);
+    e.setHex('#f00');
+    e.selectText(null);
+    e.setHex('#00f');
+    stroke(e, 'pencil', [1, 0]);
+    stroke(e, 'text', [1, 2]);
+    expect(frame(e)[0]).toBe('rbr......');
+    stroke(e, 'text', [1, 2], [5, 2]);
+    expect(frame(e)[0]).toBe('.b..rrr..');
+  });
+
+  test('follows its frame, is copied with it, and ends when the frame is flipped or a file is opened', () => {
+    const e = ready();
+    stroke(e, 'text', [1, 2]);
+    e.addFrame(true);
+    expect(e.doc.texts.map((t) => t.frame)).toEqual([0, 1]);
+    e.moveFrame(-1);
+    e.select(0);
+    stroke(e, 'text', [1, 2], [2, 2]);
+    expect(frame(e, 0)[0]).toBe('.rrr.....');
+    expect(frame(e, 1)[0]).toBe('rrr......');
+    e.transform(flipHorizontal);
+    expect(e.doc.texts.map((t) => t.frame)).toEqual([1]);
+    e.undo();
+    expect(e.doc.texts).toHaveLength(2);
+    e.load(picture('r'), { frameWidth: 1, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, 'x.png');
+    expect(e.doc.texts).toEqual([]);
+  });
+
+  test('cannot be dragged fully out of the frame', () => {
+    const e = ready();
+    stroke(e, 'text', [1, 2], [90, -90]);
+    expect(e.activeText.value).toMatchObject({ x: 8, y: -4 });
+  });
 });

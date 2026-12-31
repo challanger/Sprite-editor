@@ -6,8 +6,9 @@ import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replac
 import { frameOrigin, gridFor, readFrame, rebuild, singleFrame, type FrameSize, type Grid } from '../core/grid';
 import { History, type Doc } from '../core/history';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../core/palette';
-import { cloneRaster, createRaster, getPixel, paste, sameRaster, setPixel, type Raster } from '../core/raster';
-import { measureText, textPoints, type FontName } from '../core/text';
+import { cloneRaster, createRaster, getPixel, paste, sameRaster, type Raster } from '../core/raster';
+import { bitmapText, type FontName } from '../core/text';
+import { relayText, textAt, type DrawText, type TextItem, type TextSpec } from '../core/textLayer';
 
 export type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'text' | 'picker' | 'hand';
 export interface KeyValue { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -20,7 +21,7 @@ const STARTER = ['#1a1c2c', '#b13e53', '#ef7d57', '#ffcd75', '#38b764', '#3b5dc9
 
 export class Editor {
   // The sheet is changed in place for speed. `rev` goes up on every change, so views read it to stay current.
-  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32) };
+  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [] };
   readonly rev = signal(0);
   readonly fileName = signal('sprite.png');
   readonly unsaved = signal(false);
@@ -36,7 +37,14 @@ export class Editor {
   readonly onion = signal(false);
   readonly text = signal('HI');
   readonly font = signal<FontName>('regular');
-  readonly textScale = signal(1);
+  readonly textSize = signal(8);
+  private readonly selectedText = signal<number | null>(null);
+  /** The text whose words, font, size and colour the controls change now. */
+  readonly activeText = computed<TextItem | null>(() => {
+    void this.rev.value;
+    if (this.tool.value !== 'text') return null;
+    return this.doc.texts.find((t) => t.id === this.selectedText.value && t.frame === this.frame.value) ?? null;
+  });
 
   // Hue and saturation are kept apart from the colour, because black and grey would forget them.
   readonly hsv = signal<Hsv>({ h: 0, s: 0, v: 0 });
@@ -59,8 +67,12 @@ export class Editor {
   private base: Raster | null = null;
   private start: Point = { x: 0, y: 0 };
   private last: Point = { x: 0, y: 0 };
+  /** The text being placed or dragged, and the frame's texts with it at its new spot. */
+  private held: { item: Omit<TextItem, 'at' | 'under' | 'width' | 'height'>; grab: Point; isNew: boolean; texts: TextItem[] } | null = null;
+  private nextTextId = 1;
+  private editRun = 0;
 
-  constructor(private readonly store: KeyValue) {
+  constructor(private readonly store: KeyValue, private readonly drawText: DrawText = bitmapText) {
     this.favorites.value = readPalette(this.read(FAVORITES)) ?? STARTER;
     this.recent.value = readPalette(this.read(RECENT)) ?? [];
     this.setHex(this.read(COLOR) ?? '#b13e53');
@@ -94,18 +106,19 @@ export class Editor {
     const p = this.pending.value;
     if (!p) return;
     const grid = gridFor(p.sheet.width, p.sheet.height, size);
-    if (p.isNew) this.load({ sheet: p.sheet, grid }, p.fileName);
+    if (p.isNew) this.load(p.sheet, grid, p.fileName);
     else {
-      this.replaceDoc({ sheet: this.doc.sheet, grid }, 0);
+      this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [] }, 0); // text positions belong to the old frames
       this.playAll();
     }
     this.pending.value = null;
   }
 
-  load(doc: Doc, fileName: string, unsaved = false): void {
+  load(sheet: Raster, grid: Grid, fileName: string, unsaved = false): void {
     batch(() => {
       this.cancelStroke();
-      this.doc = doc;
+      this.doc = { sheet, grid, texts: [] };
+      this.selectedText.value = null;
       this.history.clear();
       this.fileName.value = fileName;
       this.unsaved.value = unsaved;
@@ -117,7 +130,7 @@ export class Editor {
 
   create(frameWidth: number, frameHeight: number, count: number): void {
     const size = { frameWidth, frameHeight, margin: 0, spacing: 0 };
-    this.load({ sheet: createRaster(frameWidth * count, frameHeight), grid: { ...size, count } }, 'sprite.png');
+    this.load(createRaster(frameWidth * count, frameHeight), { ...size, count }, 'sprite.png');
   }
 
   // Colours
@@ -137,16 +150,19 @@ export class Editor {
       this.alpha.value = c.a;
     });
     this.write(COLOR, toHex(c));
+    this.editText({ color: this.color.value });
   }
 
   setHsv(part: Partial<Hsv>): void {
     this.hsv.value = { ...this.hsv.value, ...part };
     this.write(COLOR, this.hex.value);
+    this.editText({ color: this.color.value });
   }
 
   setAlpha(alpha: number): void {
     this.alpha.value = alpha;
     this.write(COLOR, this.hex.value);
+    this.editText({ color: this.color.value });
   }
 
   favorite(hex: string): void {
@@ -167,8 +183,10 @@ export class Editor {
     return x >= 0 && y >= 0 && x < this.doc.grid.frameWidth && y < this.doc.grid.frameHeight;
   }
 
-  beginStroke(p: Point): void {
+  /** `slack` is how far, in pixels, a touch may miss a text and still pick it up. */
+  beginStroke(p: Point, slack = 0): void {
     if (this.tool.value === 'hand') return;
+    if (this.tool.value === 'text' && !this.grabText(p, slack)) return;
     this.base = readFrame(this.doc.sheet, this.doc.grid, this.frame.value);
     this.work = cloneRaster(this.base);
     this.start = this.last = p;
@@ -200,13 +218,19 @@ export class Editor {
         (tool === 'rect' ? drawRect : drawEllipse)(work, boxFrom(this.start, p, this.equal.value), this.filled.value, size, plot);
         break;
       case 'text': {
-        restart();
-        const { width, height } = measureText(this.text.value, this.font.value, this.textScale.value);
-        const x = p.x - Math.floor(width / 2);
-        const y = p.y - Math.floor(height / 2);
         // Text ignores the mirror, which would make it unreadable.
-        for (const q of textPoints(this.text.value, this.font.value, this.textScale.value))
-          setPixel(work, x + q.x, y + q.y, this.color.value);
+        const held = this.held!;
+        const { width, height } = this.drawText(held.item.text, held.item.font, held.item.size);
+        const { frameWidth, frameHeight } = this.doc.grid;
+        const hold = (n: number, length: number, room: number) => Math.max(1 - length, Math.min(room - 1, n)); // never fully outside
+        held.item = { ...held.item, x: hold(p.x - held.grab.x, width, frameWidth), y: hold(p.y - held.grab.y, height, frameHeight) };
+        const here = this.textsHere();
+        const from = here.find((t) => t.id === held.item.id);
+        // A tap only selects. Drawing the text again would undo anything painted over it.
+        const next = from && from.x === held.item.x && from.y === held.item.y
+          ? { frame: this.base!, texts: here } : relayText(this.base!, here, held.item.id, held.item, this.drawText);
+        work.data.set(next.frame.data);
+        held.texts = next.texts;
         break;
       }
       case 'picker':
@@ -223,35 +247,118 @@ export class Editor {
   }
 
   endStroke(): void {
-    const { work, base } = this;
+    const { work, base, held } = this;
     if (!work || !base) return;
     const tool = this.tool.value;
     if (tool === 'fill' && this.inside(this.last))
       (this.connected.value ? floodFill : replaceColor)(work, this.last.x, this.last.y, this.color.value);
-    this.work = this.base = null;
+    this.work = this.base = this.held = null;
     if (sameRaster(work, base)) return;
-    if (tool !== 'eraser') {
+    if (tool !== 'eraser' && (!held || held.isNew)) {
       this.recent.value = addRecent(this.recent.value, this.hex.value);
       this.write(RECENT, JSON.stringify(this.recent.value));
     }
-    this.commitFrame(base, work);
+    this.commitFrame(base, work, held ? this.withTextsHere(held.texts) : undefined);
+    if (held) this.selectText(held.texts.find((t) => t.id === held.item.id) ?? null);
   }
 
-  cancelStroke(): void { this.work = this.base = null; }
+  cancelStroke(): void { this.work = this.base = this.held = null; }
 
-  private commitFrame(before: Raster, after: Raster): void {
+  private commitFrame(before: Raster, after: Raster, texts = this.doc.texts, merge?: string): void {
     const { x, y } = frameOrigin(this.doc.sheet.width, this.doc.grid, this.frame.value);
-    this.history.push({ kind: 'patch', frame: this.frame.value, x, y, before, after });
+    this.history.push({ kind: 'patch', frame: this.frame.value, x, y, before, after, texts: { before: this.doc.texts, after: texts }, merge });
     paste(this.doc.sheet, after, x, y);
+    this.doc = { ...this.doc, texts };
     this.touched();
   }
 
-  /** Applies a whole-frame change such as a flip or a nudge. */
+  // Text
+
+  private textsHere(): TextItem[] { return this.doc.texts.filter((t) => t.frame === this.frame.value); }
+  private withTextsHere(texts: TextItem[]): TextItem[] {
+    return [...this.doc.texts.filter((t) => t.frame !== this.frame.value), ...texts];
+  }
+
+  /** Decides what a touch with the text tool does. False means it only let go of the selected text. */
+  private grabText(p: Point, slack: number): boolean {
+    const { text, font, size, color } = { text: this.text.value, font: this.font.value, size: this.textSize.value, color: this.color.value };
+    const hit = textAt(this.doc.texts, this.frame.value, p, slack);
+    if (hit) {
+      this.selectText(hit);
+      this.held = { item: hit, grab: { x: p.x - hit.x, y: p.y - hit.y }, isNew: false, texts: [] };
+      return true;
+    }
+    if (this.activeText.value) {
+      this.selectText(null);
+      return false;
+    }
+    if (!text.trim()) return false;
+    const { width, height } = this.drawText(text, font, size);
+    this.held = {
+      item: { id: this.nextTextId++, frame: this.frame.value, text, font, size, color, x: 0, y: 0 },
+      grab: { x: Math.floor(width / 2), y: Math.floor(height / 2) }, isNew: true, texts: [],
+    };
+    return true;
+  }
+
+  /** Makes a text the one being edited and shows its settings in the controls. */
+  selectText(t: TextItem | null): void {
+    batch(() => {
+      this.editRun++;
+      const left = this.activeText.value;
+      if (left && left.id !== t?.id && !left.text.trim()) this.doc = { ...this.doc, texts: this.doc.texts.filter((x) => x.id !== left.id) };
+      this.selectedText.value = t?.id ?? null;
+      if (t) this.showSettings(t);
+    });
+  }
+
+  private showSettings(t: TextItem): void {
+    this.text.value = t.text;
+    this.font.value = t.font;
+    this.textSize.value = t.size;
+    const { a } = t.color;
+    const now = this.color.value;
+    if (toHex(now) !== toHex(t.color)) { this.hsv.value = rgbToHsv(t.color); this.alpha.value = a; }
+  }
+
+  /** Sets the words, font, size or colour for the selected text, or for the next one if none is selected. */
+  editText(change: Partial<TextSpec>): void {
+    batch(() => {
+      if (change.text !== undefined) this.text.value = change.text;
+      if (change.font !== undefined) this.font.value = change.font;
+      if (change.size !== undefined) this.textSize.value = change.size;
+      const t = this.activeText.value;
+      if (!t || this.work) return;
+      if ((Object.keys(change) as (keyof TextSpec)[]).every((k) => JSON.stringify(change[k]) === JSON.stringify(t[k]))) return;
+      const before = this.current();
+      const next = relayText(before, this.textsHere(), t.id, { ...t, ...change }, this.drawText);
+      this.commitFrame(before, next.frame, this.withTextsHere(next.texts), `${this.editRun} ${Object.keys(change).join()}`);
+    });
+  }
+
+  deleteText(): void {
+    const t = this.activeText.value;
+    if (!t) return;
+    this.cancelStroke();
+    const before = this.current();
+    const next = relayText(before, this.textsHere(), t.id, null, this.drawText);
+    batch(() => {
+      this.commitFrame(before, next.frame, this.withTextsHere(next.texts));
+      this.selectedText.value = null;
+    });
+  }
+
+  /** Where to draw the outline of the selected text, following it during a drag. */
+  textBox(): { x: number; y: number; width: number; height: number } | null {
+    return this.held?.texts.find((t) => t.id === this.held!.item.id) ?? this.activeText.value;
+  }
+
+  /** Applies a whole-frame change such as a flip or a nudge. The frame's texts become part of the picture. */
   transform(change: (r: Raster) => Raster): void {
     this.cancelStroke();
     const before = this.current();
     const after = change(before);
-    if (!sameRaster(before, after)) this.commitFrame(before, after);
+    if (!sameRaster(before, after)) this.commitFrame(before, after, this.withTextsHere([]));
   }
 
   private touched(): void {
@@ -271,7 +378,9 @@ export class Editor {
       this.doc = result.doc;
       this.frame.value = Math.min(result.frame, this.doc.grid.count - 1);
       if (count !== this.doc.grid.count) this.playAll();
+      this.editRun++;
       this.touched();
+      if (this.activeText.value) this.showSettings(this.activeText.value);
     });
   }
 
@@ -287,7 +396,8 @@ export class Editor {
     const at = this.frame.value;
     const { frameWidth, frameHeight } = this.doc.grid;
     frames.splice(at + 1, 0, copy ? cloneRaster(frames[at]) : createRaster(frameWidth, frameHeight));
-    this.relist(frames, at + 1, (n) => (n > at ? n + 1 : n));
+    const copies = copy ? this.textsHere().map((t) => ({ ...t, id: this.nextTextId++, frame: at + 1 })) : [];
+    this.relist(frames, at + 1, (n) => (n > at ? n + 1 : n), copies);
   }
 
   deleteFrame(): void {
@@ -312,18 +422,22 @@ export class Editor {
     return Array.from({ length: this.doc.grid.count }, (_, i) => readFrame(this.doc.sheet, this.doc.grid, i));
   }
 
-  private relist(frames: Raster[], select: number, renumber: (n: number) => number | null): void {
+  private relist(frames: Raster[], select: number, renumber: (n: number) => number | null, extra: TextItem[] = []): void {
     const everything = this.playing.value.length === this.doc.grid.count;
     const playing = this.playing.value.flatMap((n) => renumber(n) ?? []);
     batch(() => {
-      this.replaceDoc(rebuild(this.doc.sheet, this.doc.grid, frames), select);
+      const texts = this.doc.texts.flatMap((t) => {
+        const frame = renumber(t.frame);
+        return frame === null ? [] : { ...t, frame };
+      });
+      this.replaceDoc({ ...rebuild(this.doc.sheet, this.doc.grid, frames), texts: [...texts, ...extra] }, select);
       if (everything) this.playAll();
       else this.playing.value = playing;
     });
   }
 
   private replaceDoc(after: Doc, frame: number): void {
-    const copy = (d: Doc): Doc => ({ sheet: cloneRaster(d.sheet), grid: d.grid });
+    const copy = (d: Doc): Doc => ({ ...d, sheet: cloneRaster(d.sheet) });
     batch(() => {
       this.history.push({ kind: 'state', frame, before: copy(this.doc), after: copy(after) });
       this.doc = after;

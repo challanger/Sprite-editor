@@ -61,7 +61,7 @@ export class Stage {
     let shown = '';
     this.cleanup.push(effect(() => {
       const e = editor;
-      void [e.rev.value, e.frame.value, e.onion.value, e.mirror.value, e.tool.value, e.size.value];
+      void [e.rev.value, e.frame.value, e.onion.value, e.mirror.value, e.tool.value, e.size.value, e.activeText.value];
       const now = `${e.fileName.value} ${e.grid.frameWidth} ${e.grid.frameHeight}`;
       if (now !== shown) { shown = now; this.fit(); }
       this.redraw();
@@ -113,7 +113,8 @@ export class Stage {
       else if (e.button === 0) {
         this.mode = 'draw';
         this.hover = toPixel(this.view, this.at(e));
-        this.editor.beginStroke(this.hover);
+        // Half a fingertip, in image pixels, so small text can be picked up again.
+        this.editor.beginStroke(this.hover, Math.min(6, Math.ceil((this.touch ? 14 : 4) / this.view.scale)));
       }
     }
     this.redraw();
@@ -200,6 +201,9 @@ export class Stage {
     if (mirror.y) { ctx.moveTo(view.x - 8, view.y + h / 2); ctx.lineTo(view.x + w + 8, view.y + h / 2); }
     ctx.stroke();
 
+    const text = editor.textBox();
+    if (text) this.textOutline(text);
+
     if (this.hover && editor.tool.value !== 'hand') {
       this.cursor(this.hover);
       if (this.touch && this.mode === 'draw') this.loupe(this.hover);
@@ -224,6 +228,19 @@ export class Stage {
       ctx.lineTo(view.x + w, at);
     }
     ctx.stroke();
+  }
+
+  private textOutline(t: { x: number; y: number; width: number; height: number }): void {
+    const { ctx, view } = this;
+    const box = [view.x + t.x * view.scale - 4, view.y + t.y * view.scale - 4, t.width * view.scale + 8, t.height * view.scale + 8] as const;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    ctx.strokeRect(...box);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#a3195b';
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(...box);
+    ctx.setLineDash([]);
   }
 
   /** Outlines the pixels the next touch would change. */

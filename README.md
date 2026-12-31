@@ -6,6 +6,7 @@ A web-based pixel editor for Phaser sprite sheets. It is made for a phone first 
 
 - Open an image from your device. The editor guesses whether it is one picture or a sheet of frames, shows the borders, and waits for you to approve or type your own size, margin and spacing.
 - Pencil, eraser (1 to 16 pixels), line, box, circle, text, eyedropper, and fill for the touching area or for every matching pixel.
+- Text in seven fonts and many sizes. Until you close the file you can tap a text to move it, reword it or restyle it. The saved PNG holds plain pixels.
 - Colour wheel, brightness, opacity and hex. Favourite and recent colours are remembered in the browser.
 - Pinch or scroll to zoom, two fingers to pan, and a magnifier that shows the pixel under your finger.
 - Undo and redo, mirror drawing, previous frame shown through, and frame actions: add, duplicate, move, flip, shift, clear, delete.
@@ -33,6 +34,8 @@ npm run build      # static files in dist/
 | `src/state` | `Editor`, the state of the open sprite and what each tool does to it. |
 | `src/storage` | Opening and saving. `SpriteSource` is the interface a GitHub version will implement in phase 2. |
 | `src/ui` | React components, and `Stage`, which draws the canvas and reads touches. |
+
+`src/core/textLayer.ts` explains how a text stays editable although its letters are already in the sheet. The bundled pixel fonts (Tiny5, Press Start 2P, Silkscreen) are under the SIL Open Font License.
 
 State lives in signals. A component that reads one calls `useSignals()` first, so that it updates when the signal changes.
 

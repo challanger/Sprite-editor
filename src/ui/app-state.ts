@@ -4,11 +4,12 @@ import { decodeImage, encodePng, toCanvas } from '../storage/images';
 import { LocalFiles } from '../storage/localFiles';
 import type { SpriteSource } from '../storage/source';
 import { Editor } from '../state/editor';
+import { drawText } from './fonts';
 
 let storage: Pick<Storage, 'getItem' | 'setItem'>;
 try { storage = window.localStorage; } catch { storage = { getItem: () => null, setItem: () => {} }; }
 
-export const editor = new Editor(storage);
+export const editor = new Editor(storage, drawText);
 export const source: SpriteSource = new LocalFiles();
 
 export type Panel = 'menu' | 'new' | 'color' | 'preview' | 'frame' | 'phaser';

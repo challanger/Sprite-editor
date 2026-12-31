@@ -76,6 +76,7 @@ export function FramePanel() {
           <button type="button" key={name} aria-label={`Shift ${name.toLowerCase()}`} onClick={() => editor.transform((r) => nudge(r, dx, dy))}>{name}</button>
         ))}
       </div>
+      {editor.doc.texts.some((t) => t.frame === at) && <p className="warn">Flip, shift and clear make this frame’s text part of the picture, so it can no longer be edited. Undo brings that back.</p>}
       <p className="hint">Pixels that leave one side come back on the other. Undo reverses any of these.</p>
     </div>
   );

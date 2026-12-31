@@ -88,6 +88,53 @@ test('line, box, circle, fill and text', async ({ page }) => {
   expect(png.at(8, 24)).toBe(blue);
 });
 
+test('text can be restyled, edited, moved and deleted after it is placed', async ({ page }) => {
+  await blank(page, 64);
+  await setHex(page, '#ff0000');
+  await tool(page, 'Text');
+  await page.getByLabel('Text to add').fill('I');
+  await drag(page, [20, 20]);
+  const inked = async () => {
+    const png = await save(page);
+    const spots: [number, number][] = [];
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) if (png.at(x, y) !== CLEAR) spots.push([x, y]);
+    const [xs, ys] = [spots.map((s) => s[0]), spots.map((s) => s[1])];
+    return { n: spots.length, left: Math.min(...xs), top: Math.min(...ys), height: Math.max(...ys) - Math.min(...ys) + 1, colors: [...new Set(spots.map(([x, y]) => png.at(x, y)))] };
+  };
+  const first = await inked();
+  expect(first).toMatchObject({ height: 7, colors: ['ff0000ff'] });
+
+  await page.getByLabel('Font', { exact: true }).selectOption('Arcade');
+  await page.getByLabel('Font size').selectOption('8 px');
+  const small = await inked();
+  await page.getByLabel('Font size').selectOption('24 px');
+  const large = await inked();
+  expect(large.height).toBe(21);
+  expect(large.n).toBe(small.n * 9); // a pixel font grows in whole pixels, with no smoothing or fake bold
+  await page.getByLabel('Font', { exact: true }).selectOption('Smooth sans');
+  await page.getByLabel('Font size').selectOption('15 px');
+  await page.getByLabel('Edit the selected text').fill('Go');
+  await setHex(page, '#0000ff');
+  const styled = await inked();
+  expect(styled.colors).toEqual(['0000ffff']);
+
+  await page.getByRole('button', { name: 'Done' }).click();
+  await tool(page, 'Pencil'); // other tools do not end the text
+  await tool(page, 'Text');
+  await drag(page, [22, 26], [32, 36]);
+  expect(await inked()).toEqual({ ...styled, left: styled.left + 10, top: styled.top + 10 });
+  await expect(page.getByLabel('Edit the selected text')).toHaveValue('Go');
+  await page.getByRole('button', { name: 'Delete text' }).click();
+  expect((await inked()).n).toBe(0);
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(700);
+  await page.reload(); // a new session keeps the picture but not the editable text
+  await tool(page, 'Text');
+  await expect(page.getByText('Tap a text to edit or move it')).toHaveCount(0);
+  expect((await inked()).n).toBe(styled.n);
+});
+
 test('fill can recolour every matching pixel', async ({ page }) => {
   await openPng(page, 'dots.png', makePng(16, 16, (x, y) => (y === 4 && x % 4 === 0 ? [255, 0, 0, 255] : null)));
   await page.getByRole('dialog').getByRole('button', { name: /Single picture/ }).click();
