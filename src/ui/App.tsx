@@ -3,14 +3,16 @@ import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
 import { flipHorizontal, flipVertical, rotate } from '../core/raster';
 import type { Tool } from '../state/editor';
-import { editor, notice, openFile, openFiles, panel, wide } from './app-state';
+import { editor, openFile, openFiles, panel, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
 import { allowedSize, fonts, sizesOf } from './fonts';
 import { FrameStrip, PreviewPanel } from './Frames';
 import { account, blockedHere, saveSprite } from './github-state';
 import { Icon } from './icons';
+import { Notice } from './Notice';
 import { Panels } from './Panels';
 import { Stage } from './stage';
+import { Start } from './Start';
 
 const TOOLS: [Tool, string, string][] = [
   ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill', 'g'], ['select', 'Select', 's'], ['line', 'Line', 'l'], ['rect', 'Box', 'r'],
@@ -93,7 +95,7 @@ function StageView() {
         <button type="button" className="icon" aria-label="Zoom in" onClick={() => stage.current!.zoom(1.5)}><Icon name="plus" /></button>
         <button type="button" className="icon" aria-label="Fit to screen" onClick={() => stage.current!.fit()}><Icon name="fit" /></button>
       </div>
-      {notice.value && <p className="notice" role="status">{notice.value}</p>}
+      <Notice />
     </main>
   );
 }
@@ -202,6 +204,7 @@ export function App() {
     window.addEventListener('drop', drop);
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
   }, []);
+  if (!editor.opened.value) return <><Start /><Panels /></>;
   return (
     <div className="app">
       <TopBar />

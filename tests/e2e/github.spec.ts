@@ -18,7 +18,6 @@ async function start(page: Page, files: Record<string, string | Buffer> = { 'ass
     return route.fulfill({ status: reply.status, headers, contentType: 'application/json', body: reply.raw ?? JSON.stringify(reply.json) });
   });
   await page.goto('/');
-  await expect(page.locator('#stage')).toHaveAttribute('data-view', /./);
   return server;
 }
 
@@ -31,7 +30,7 @@ async function connect(page: Page, token = 'github_pat_good') {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
 async function openHero(page: Page) {
-  await menu(page, 'Open from GitHub');
+  await page.getByRole('button', { name: 'Open from GitHub' }).click(); // on the start screen
   await connect(page);
   await page.getByRole('button', { name: /hero\.png/ }).click();
   await page.getByRole('button', { name: 'Use these frames' }).click();
@@ -104,7 +103,7 @@ test('saves a new sprite to another branch', async ({ page }) => {
 
 test('explains a bad token, and forgets a good one on disconnect', async ({ page }) => {
   await start(page);
-  await menu(page, 'Open from GitHub');
+  await page.getByRole('button', { name: 'Open from GitHub' }).click(); // on the start screen
   await connect(page, 'wrong');
   await expect(page.getByRole('alert')).toContainText('no longer accepts this token');
   await connect(page);

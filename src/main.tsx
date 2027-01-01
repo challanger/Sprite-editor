@@ -1,7 +1,6 @@
 import { effect } from '@preact/signals-core';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { sampleSprite } from './sample';
 import { loadDraft, saveDraft } from './storage/draft';
 import { App } from './ui/App';
 import { CrashGuard, CrashScreen } from './ui/Crash';
@@ -14,10 +13,6 @@ const root = createRoot(document.getElementById('app')!);
 async function start(): Promise<void> {
   const [draft] = await Promise.all([loadDraft().catch(() => undefined), loadFonts()]);
   if (draft) editor.load(draft.sheet, draft.grid, draft.fileName, draft.unsaved, draft.animations, draft.origin);
-  else {
-    const { sheet, grid } = sampleSprite();
-    editor.load(sheet, grid, 'slime.png');
-  }
   root.render(<StrictMode><CrashGuard><App /></CrashGuard></StrictMode>);
 
   let timer = 0;

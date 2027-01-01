@@ -1,6 +1,6 @@
 import { Component, useState, type ReactNode } from 'react';
 import { clearDraft } from '../storage/draft';
-import { saveFile } from './app-state';
+import { editor, saveFile } from './app-state';
 
 /** Shown instead of a blank page when the editor cannot go on. `savable` is false if the drawing was never opened. */
 export function CrashScreen({ savable = false }: { savable?: boolean }) {
@@ -26,5 +26,5 @@ export function CrashScreen({ savable = false }: { savable?: boolean }) {
 export class CrashGuard extends Component<{ children: ReactNode }, { crashed: boolean }> {
   override state = { crashed: false };
   static getDerivedStateFromError() { return { crashed: true }; }
-  override render() { return this.state.crashed ? <CrashScreen savable /> : this.props.children; }
+  override render() { return this.state.crashed ? <CrashScreen savable={editor.opened.value} /> : this.props.children; }
 }
