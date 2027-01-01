@@ -40,7 +40,7 @@ export function offline(): Plugin {
     apply: 'build',
     transformIndexHtml: () => [
       { tag: 'link', attrs: { rel: 'manifest', href: './manifest.webmanifest' }, injectTo: 'head' },
-      { tag: 'link', attrs: { rel: 'apple-touch-icon', href: './icon-192.png' }, injectTo: 'head' },
+      { tag: 'link', attrs: { rel: 'apple-touch-icon', href: './pencil-apple-192.png' }, injectTo: 'head' },
     ],
     generateBundle: {
       order: 'post',
