@@ -204,3 +204,6 @@ pre { margin: 10px 0 0; padding: 12px; border-radius: 10px; background: var(--ra
   .frames { grid-area: 4 / 3; padding: 8px 8px 8px 0; }
   aside { display: none; }
 }
+.crash { max-width: 440px; margin: 0 auto; padding: 48px 20px; display: grid; gap: 12px; }
+.crash h1 { font-size: 22px; }
+.crash button { white-space: normal; }

@@ -22,4 +22,5 @@ function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBReque
 
 /** Keeps the current sprite across a closed tab. Failure only costs the draft, so callers may ignore it. */
 export const saveDraft = (d: Draft) => store('readwrite', (s) => s.put(d, 'current'));
+export const clearDraft = () => store('readwrite', (s) => s.delete('current'));
 export const loadDraft = () => store<Draft | undefined>('readonly', (s) => s.get('current'));

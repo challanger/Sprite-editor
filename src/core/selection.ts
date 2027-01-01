@@ -39,6 +39,14 @@ export const contains = (r: Rect, p: Point, slack = 0) =>
 export const overlap = (a: Rect, b: Rect) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+/** The smallest area that holds both. */
+export function around(a: Rect | null, b: Rect): Rect {
+  if (!a) return b;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+
 /** Keeps at least one row and column of something inside the frame, so it can always be grabbed again. */
 export function holdInside(r: Rect, width: number, height: number): Point {
   return { x: Math.max(1 - r.width, Math.min(width - 1, r.x)), y: Math.max(1 - r.height, Math.min(height - 1, r.y)) };

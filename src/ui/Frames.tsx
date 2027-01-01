@@ -1,7 +1,8 @@
+import { effect } from '@preact/signals-core';
 import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
-import { frameAt, MAX_FPS } from '../core/animation';
+import { frameAt, MAX_FPS, untilNextFrame } from '../core/animation';
 import { frameOrigin } from '../core/grid';
 import { createRaster, flipHorizontal, flipVertical, nudge } from '../core/raster';
 import { editor, panel, sheetCanvas, wide } from './app-state';
@@ -130,16 +131,31 @@ export function PreviewPanel() {
 
   useEffect(() => {
     let id = 0;
+    let timer = 0;
     let started = 0;
+    let shown: number | null | undefined; // undefined means the canvas is out of date
     const tick = (t: number) => {
       started ||= t;
-      const n = frameAt(editor.playing.value, editor.loop.value, editor.fps.value, running.value ? t - started : 0);
-      paint(canvas.current!, n);
-      canvas.current!.dataset.frame = String(n ?? '');
-      id = requestAnimationFrame(tick);
+      const fps = editor.fps.value;
+      const elapsed = running.value ? t - started : 0;
+      const n = frameAt(editor.playing.value, editor.loop.value, fps, elapsed);
+      if (n !== shown) {
+        shown = n;
+        paint(canvas.current!, n);
+        canvas.current!.dataset.frame = String(n ?? '');
+      }
+      // Sleeps until just before the next frame is due, because redrawing at the screen's own rate drains a phone.
+      if (running.value && editor.playing.value.length > 1) timer = window.setTimeout(() => { id = requestAnimationFrame(tick); }, untilNextFrame(fps, elapsed) - 8);
     };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
+    const stop = () => { clearTimeout(timer); cancelAnimationFrame(id); };
+    // Any change to the picture or to what plays shows at once.
+    const unwatch = effect(() => {
+      void [editor.rev.value, editor.playing.value, editor.loop.value, editor.fps.value, running.value];
+      stop();
+      shown = undefined;
+      id = requestAnimationFrame(tick);
+    });
+    return () => { unwatch(); stop(); };
   }, []);
 
   const room = wide.value ? 150 : 190;

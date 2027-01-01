@@ -1,10 +1,11 @@
 import { effect } from '@preact/signals-core';
 import type { Point } from '../core/draw';
 import { readFrame } from '../core/grid';
+import type { Raster } from '../core/raster';
 import type { Rect } from '../core/selection';
 import { fitView, keepVisible, pinch, toPixel, zoomAt, type View } from '../core/view';
 import type { Editor } from '../state/editor';
-import { toCanvas } from '../storage/images';
+import { toCanvas, updateCanvas } from '../storage/images';
 
 const ZOOM_BAR = 44; // kept clear when fitting, so the buttons do not cover the drawing
 const LOUPE = 96;
@@ -19,6 +20,10 @@ export class Stage {
   private touch = false;
   private hover: Point | null = null; // image pixel under the mouse or finger
   private queued = 0;
+  // What the two canvases below hold, so that a large picture is not copied again on every redraw.
+  private shown = '';
+  private shownWork: Raster | null = null;
+  private shownGhost = '';
   private readonly ctx: CanvasRenderingContext2D;
   private readonly frameCanvas = document.createElement('canvas');
   private readonly ghost = document.createElement('canvas');
@@ -184,10 +189,14 @@ export class Stage {
     const n = editor.frame.value;
     if (editor.onion.value && n > 0) {
       ctx.globalAlpha = 0.3;
-      ctx.drawImage(toCanvas(readFrame(editor.doc.sheet, editor.grid, n - 1), this.ghost), view.x, view.y, w, h);
+      const key = `${editor.rev.value} ${n}`;
+      if (key !== this.shownGhost) toCanvas(readFrame(editor.doc.sheet, editor.grid, n - 1), this.ghost);
+      this.shownGhost = key;
+      ctx.drawImage(this.ghost, view.x, view.y, w, h);
       ctx.globalAlpha = 1;
     }
-    ctx.drawImage(toCanvas(editor.current(), this.frameCanvas), view.x, view.y, w, h);
+    this.refresh();
+    ctx.drawImage(this.frameCanvas, view.x, view.y, w, h);
 
     if (view.scale >= 8) this.gridLines(w, h);
     ctx.lineWidth = 1;
@@ -211,6 +220,20 @@ export class Stage {
       this.cursor(this.hover);
       if (this.touch && this.mode === 'draw') this.loupe(this.hover);
     }
+  }
+
+  /** Brings the frame's canvas up to date, copying only what a stroke touched since the last time. */
+  private refresh(): void {
+    const { editor } = this;
+    const { work } = editor;
+    const key = `${editor.rev.value} ${editor.frame.value}`;
+    const dirty = editor.takeDirty();
+    // A stroke starts out as a copy of the frame, so the canvas that holds the frame holds the stroke too.
+    const follows = key === this.shown && (this.shownWork === null || this.shownWork === work);
+    if (!follows) toCanvas(editor.current(), this.frameCanvas);
+    else if (work && dirty) updateCanvas(work, this.frameCanvas, dirty);
+    this.shown = key;
+    this.shownWork = work;
   }
 
   private gridLines(w: number, h: number): void {

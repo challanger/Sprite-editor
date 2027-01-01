@@ -81,6 +81,8 @@ function Phaser() {
       <p className="hint">{!named ? 'Loads this sheet in Phaser 3 or 4, with the frames and speed set in the preview.'
         : useJson.value ? `Put ${infoName(editor.fileName.value)} next to the image. Phaser creates every animation in it.`
           : 'Creates every animation without the JSON file. Copy it again after you change one.'}</p>
+      {/* Focusable, so that the keyboard can scroll long code. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <pre tabIndex={0}>{code}</pre>
       {named && <p className="hint">All sprites in a game share one list of animation names. If two sprites both have a “walk”, call them “hero-walk” and “slime-walk”.</p>}
       <div className="footer"><button type="button" className="primary" onClick={copy}>Copy code</button></div>

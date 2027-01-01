@@ -515,3 +515,41 @@ describe('named animations', () => {
     expect(list(e)).toHaveLength(2);
   });
 });
+
+describe('the area a stroke asks the view to draw again', () => {
+  const tools: Tool[] = ['pencil', 'eraser', 'line', 'rect', 'ellipse', 'select', 'text'];
+  const mirrors = [{ x: false, y: false }, { x: true, y: false }, { x: false, y: true }, { x: true, y: true }];
+  const cases = tools.flatMap((tool) => mirrors.flatMap((mirror) => [1, 2, 5].map((size) => ({ tool, mirror, size }))));
+
+  test.each(cases)('$tool, size $size, mirror $mirror.x $mirror.y', ({ tool, mirror, size }) => {
+    const e = new Editor(memory());
+    e.create(24, 20, 1);
+    for (let i = 0; i < e.doc.sheet.data.length; i++) e.doc.sheet.data[i] = (i * 37) % 251;
+    e.setHex('#f00');
+    e.size.value = size;
+    e.mirror.value = mirror;
+    e.tool.value = tool;
+    if (tool === 'select') stroke(e, 'select', [2, 2], [8, 8]);
+    const view = e.current().data.slice();
+    e.beginStroke({ x: 4, y: 5 });
+    // Out past the edges and back, so that shapes shrink, turn around and leave the frame.
+    for (const [x, y] of [[9, 3], [30, 22], [6, 6], [-4, 12], [3, 4]]) {
+      e.moveStroke({ x, y });
+      const d = e.takeDirty();
+      const work = e.work!;
+      if (d) for (let r = Math.max(0, d.y); r < Math.min(20, d.y + d.height); r++) for (let c = Math.max(0, d.x); c < Math.min(24, d.x + d.width); c++)
+        view.set(work.data.subarray((r * 24 + c) * 4, (r * 24 + c) * 4 + 4), (r * 24 + c) * 4);
+      expect(view).toEqual(work.data);
+    }
+  });
+
+  test('is small for a short pencil stroke on a large picture', () => {
+    const e = new Editor(memory());
+    e.create(1000, 1000, 1);
+    e.beginStroke({ x: 500, y: 500 });
+    e.moveStroke({ x: 503, y: 500 });
+    const { width, height } = e.takeDirty()!;
+    expect(width * height).toBeLessThan(50);
+    expect(e.takeDirty()).toBeNull();
+  });
+});
