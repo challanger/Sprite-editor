@@ -110,6 +110,17 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .heading { display: flex; align-items: center; justify-content: space-between; }
 .swatches { display: flex; flex-wrap: wrap; gap: 2px; }
 
+.swap .box { gap: 8px; }
+.swap .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--shell); }
+.swap .footer { flex-wrap: wrap; z-index: 1; }
+.swap .footer p { flex: 1 0 100%; font-weight: 600; }
+.swap .compare figure { margin: 0; display: grid; gap: 4px; text-align: center; font-size: 14px; color: var(--soft); }
+.swap .compare canvas { width: 100%; height: min(17dvh, 140px); object-fit: contain; border-radius: 10px; }
+.swap .used { max-height: 96px; overflow-y: auto; }
+.swap-body { display: grid; gap: 10px; }
+.change { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.change i { width: 28px; height: 28px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .3); }
+
 .preview .screen { display: grid; place-items: center; height: 200px; border-radius: 12px; }
 .preview .screen > * { grid-area: 1 / 1; }
 .preview .screen p { color: #25242b; }

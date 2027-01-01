@@ -169,6 +169,7 @@ function Options() {
       {tool === 'fill' && <>
         <Toggle on={editor.connected.value} label="Touching area" set={() => { editor.connected.value = true; }} />
         <Toggle on={!editor.connected.value} label="Every matching pixel" set={() => { editor.connected.value = false; }} />
+        <button type="button" onClick={() => { panel.value = 'swap'; }}>Swap in all frames…</button>
       </>}
       {tool === 'text' && <TextOptions />}
       {tool === 'select' && <SelectOptions />}

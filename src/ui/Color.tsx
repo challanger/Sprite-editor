@@ -50,15 +50,15 @@ function Wheel() {
   );
 }
 
-export function Swatch({ hex, onPick, label }: { hex: string; onPick?: () => void; label?: string }) {
+export function Swatch({ hex, onPick, label, on = editor.hex.value === hex }: { hex: string; onPick?: () => void; label?: string; on?: boolean }) {
   useSignals();
   return (
-    <button type="button" className="swatch" aria-label={label ?? `Use colour ${hex}`} aria-pressed={editor.hex.value === hex}
+    <button type="button" className="swatch" aria-label={label ?? `Use colour ${hex}`} aria-pressed={on}
       onClick={onPick ?? (() => editor.setHex(hex))}><i style={{ background: hex }} /></button>
   );
 }
 
-function HexField() {
+function HexField({ prefix }: { prefix: string }) {
   useSignals();
   const draft = useSignal<string | null>(null);
   const bad = useSignal(false);
@@ -68,7 +68,7 @@ function HexField() {
   };
   return (
     <label className="field">Hex
-      <input id="hex" value={draft.value ?? editor.hex.value} aria-invalid={bad.value} maxLength={9} spellCheck={false}
+      <input id={`${prefix}hex`} value={draft.value ?? editor.hex.value} aria-invalid={bad.value} maxLength={9} spellCheck={false}
         autoCapitalize="off" autoComplete="off"
         onChange={(e) => { draft.value = e.currentTarget.value; bad.value = false; }}
         onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { commit(); if (!bad.value) e.currentTarget.blur(); } }} />
@@ -85,7 +85,8 @@ function save() {
 
 const track = (background: string) => ({ '--track': background }) as CSSProperties;
 
-export function ColorPanel() {
+/** `prefix` keeps field ids unique when a second panel is open over the docked one. */
+export function ColorPanel({ prefix = '' }: { prefix?: string }) {
   useSignals();
   const removing = useSignal(false);
   const { h, s, v } = editor.hsv.value;
@@ -97,16 +98,16 @@ export function ColorPanel() {
         <Wheel />
         <div className="mix-side">
           <div className="now"><i style={{ background: editor.hex.value }} /></div>
-          <HexField />
+          <HexField prefix={prefix} />
         </div>
       </div>
       <label className="field">Brightness
-        <input id="brightness" type="range" min="0" max="100" value={Math.round(v * 100)}
+        <input id={`${prefix}brightness`} type="range" min="0" max="100" value={Math.round(v * 100)}
           style={track(`linear-gradient(90deg,#000,${toHex(hsvToRgb({ h, s, v: 1 }))})`)}
           onChange={(e) => editor.setHsv({ v: Number(e.currentTarget.value) / 100 })} />
       </label>
       <label className="field">Opacity
-        <input id="opacity" type="range" min="0" max="255" value={alpha}
+        <input id={`${prefix}opacity`} type="range" min="0" max="255" value={alpha}
           style={track(`linear-gradient(90deg,transparent,${opaque}),repeating-conic-gradient(#bbb 0 25%,#fff 0 50%) 0/12px 12px`)}
           onChange={(e) => editor.setAlpha(Number(e.currentTarget.value))} />
       </label>

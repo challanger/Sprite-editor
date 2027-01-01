@@ -1,7 +1,7 @@
 import { readFrame } from '../../src/core/grid';
 import { flipHorizontal, rotate } from '../../src/core/raster';
 import { Editor, type KeyValue, type Tool } from '../../src/state/editor';
-import { picture, show } from './helpers';
+import { BLUE, picture, RED, show } from './helpers';
 
 function memory(): KeyValue & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -356,5 +356,51 @@ describe('select', () => {
     expect(frame(e)[0]).toBe('....rrr..rrr');
     e.undo();
     expect(e.doc.texts).toHaveLength(2);
+  });
+});
+
+describe('colour swap', () => {
+  const two = () => {
+    const e = new Editor(memory());
+    e.load(picture('rb.rr.', '......'), { frameWidth: 3, frameHeight: 2, margin: 0, spacing: 0, count: 2 }, 'a.png');
+    return e;
+  };
+
+  test('changes every frame in one undo step, or only the current one', () => {
+    const e = two();
+    expect(e.swapColor(RED, BLUE, true)).toBe(2);
+    expect(show(e.doc.sheet)[0]).toBe('bb.bb.');
+    expect(e.recent.value[0]).toBe('#0000ff');
+    e.undo();
+    expect(show(e.doc.sheet)[0]).toBe('rb.rr.');
+    e.select(1);
+    expect(e.swapColor(RED, BLUE, false)).toBe(1);
+    expect(show(e.doc.sheet)[0]).toBe('rb.bb.');
+  });
+
+  test('a colour that is not there, or the same one, adds no undo step', () => {
+    const e = two();
+    expect(e.swapColor({ ...RED, a: 128 }, BLUE, true)).toBe(0);
+    expect(e.swapColor(RED, RED, true)).toBe(0);
+    e.select(1);
+    expect(e.swapColor(BLUE, RED, false)).toBe(0);
+    expect(e.canUndo.value).toBe(false);
+  });
+
+  test('text stays editable, and what it covers is swapped too', () => {
+    const e = new Editor(memory());
+    e.create(7, 5, 1);
+    e.setHex('#f00');
+    stroke(e, 'fill', [0, 0]);
+    e.setHex('#00f');
+    e.editText({ text: 'I', font: 'small', size: 5 });
+    stroke(e, 'text', [1, 2]);
+    const green = { r: 0, g: 255, b: 0, a: 255 };
+    e.swapColor(RED, green, true);
+    e.swapColor(BLUE, RED, true);
+    expect(e.activeText.value?.color).toEqual(RED);
+    stroke(e, 'text', [1, 2], [5, 2]);
+    expect(frame(e)[0]).toBe('????rrr'); // green shows as ?, with no blue left behind
+    expect(frame(e)[1]).toBe('?????r?');
   });
 });

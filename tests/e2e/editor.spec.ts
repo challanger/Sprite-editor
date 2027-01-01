@@ -178,6 +178,36 @@ test('keyboard shortcuts work on a selection', async ({ page, isMobile }) => {
   expect([png.at(3, 2), png.at(3, 3)]).toEqual(['ff0000ff', CLEAR]);
 });
 
+test('swaps a colour in every frame, with a preview before it happens', async ({ page }) => {
+  await openPng(page, 'hero.png', strip(32, 4));
+  await page.getByRole('button', { name: 'Use these frames' }).click();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Swap a colour' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Swap a colour' });
+  await dialog.getByRole('button', { name: 'Replace #dc2828' }).click();
+  const apply = dialog.getByRole('button', { name: 'Swap in all frames' });
+  await dialog.getByLabel('Hex').fill('#dc2828');
+  await dialog.getByLabel('Hex').press('Enter');
+  await expect(apply).toBeDisabled(); // nothing to do yet
+  await dialog.getByLabel('Hex').fill('#2850dc');
+  await dialog.getByLabel('Hex').press('Enter');
+  const middle = (name: string) => dialog.getByLabel(name).evaluate((el) => {
+    const c = el as HTMLCanvasElement;
+    return [...c.getContext('2d')!.getImageData(c.width / 2, c.height / 2, 1, 1).data];
+  });
+  expect(await middle('Frame before the swap')).toEqual([220, 40, 40, 255]);
+  expect(await middle('Frame after the swap')).toEqual([40, 80, 220, 255]);
+  await apply.click();
+  await expect(dialog.getByRole('status')).toHaveText('Swapped in 4 frames.');
+  await dialog.getByRole('button', { name: 'Undo' }).click();
+  await expect(dialog.getByRole('button', { name: 'Replace #dc2828' })).toHaveAttribute('aria-pressed', 'true');
+  await apply.click();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  const png = await save(page);
+  expect([0, 1, 2, 3].map((n) => png.at(n * 32 + 16, 16))).toEqual(Array(4).fill('2850dcff'));
+  expect(png.at(0, 0)).toBe(CLEAR);
+});
+
 test('every font offers every whole size, and keeps the size when the font changes', async ({ page }) => {
   await tool(page, 'Text');
   const [font, size] = [page.getByLabel('Font', { exact: true }), page.getByLabel('Font size')];

@@ -1,15 +1,15 @@
 import { batch, computed, signal } from '@preact/signals-core';
 import type { LoopMode } from '../core/animation';
-import { hsvToRgb, parseHex, rgbToHsv, toHex, TRANSPARENT, type Color, type Hsv } from '../core/color';
+import { hsvToRgb, parseHex, rgbToHsv, sameColor, toHex, TRANSPARENT, type Color, type Hsv } from '../core/color';
 import { guessFrames, type Guess } from '../core/detect';
-import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replaceColor, stamp, type Mirror, type Point } from '../core/draw';
+import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replaceColor, stamp, swapColor, type Mirror, type Point } from '../core/draw';
 import { frameOrigin, gridFor, readFrame, rebuild, singleFrame, type FrameSize, type Grid } from '../core/grid';
 import { History, type Doc } from '../core/history';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../core/palette';
 import { cloneRaster, createRaster, crop, getPixel, paste, sameRaster, type Raster } from '../core/raster';
 import { contains, holdInside, lift, overlap, settle, type Rect, type Selection } from '../core/selection';
 import { bitmapText, type FontName } from '../core/text';
-import { relayText, textAt, type DrawText, type TextItem, type TextSpec } from '../core/textLayer';
+import { relayText, swapTextColor, textAt, type DrawText, type TextItem, type TextSpec } from '../core/textLayer';
 
 export type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'text' | 'picker' | 'select' | 'hand';
 export interface KeyValue { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -272,10 +272,7 @@ export class Editor {
       return;
     }
     if (sameRaster(work, base)) return;
-    if (tool !== 'eraser' && (!held || held.isNew)) {
-      this.recent.value = addRecent(this.recent.value, this.hex.value);
-      this.write(RECENT, JSON.stringify(this.recent.value));
-    }
+    if (tool !== 'eraser' && (!held || held.isNew)) this.remember(this.hex.value);
     this.commitFrame(base, work, held ? this.withTextsHere(held.texts) : undefined);
     if (held) this.selectText(held.texts.find((t) => t.id === held.item.id) ?? null);
   }
@@ -523,6 +520,33 @@ export class Editor {
       this.touched();
       if (this.activeText.value) this.showSettings(this.activeText.value);
     });
+  }
+
+  /** Swaps one exact colour for another as a single undo step. Returns how many frames changed. */
+  swapColor(from: Color, to: Color, everyFrame: boolean): number {
+    if (sameColor(from, to)) return 0;
+    const changed = this.frames().map((f) => swapColor(f, from, to) > 0); // works on copies
+    const here = this.frame.value;
+    const texts = this.doc.texts.map((t) => (everyFrame || t.frame === here ? swapTextColor(t, from, to) : t));
+    if (everyFrame) {
+      const sheet = cloneRaster(this.doc.sheet); // the whole sheet, so the space between frames matches too
+      if (!swapColor(sheet, from, to)) return 0;
+      const { selection } = this.doc;
+      this.replaceDoc({ ...this.doc, sheet, texts, selection: selection && { ...selection, lifted: null } }, here);
+    } else {
+      if (!changed[here]) return 0;
+      const before = this.current();
+      const after = cloneRaster(before);
+      swapColor(after, from, to);
+      this.commitFrame(before, after, texts);
+    }
+    this.remember(toHex(to));
+    return everyFrame ? changed.filter(Boolean).length : 1;
+  }
+
+  private remember(hex: string): void {
+    this.recent.value = addRecent(this.recent.value, hex);
+    this.write(RECENT, JSON.stringify(this.recent.value));
   }
 
   // Frames

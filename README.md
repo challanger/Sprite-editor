@@ -8,6 +8,7 @@ A web-based pixel editor for Phaser sprite sheets. It is made for a phone first 
 - Pencil, eraser (1 to 16 pixels), line, box, circle, text, eyedropper, and fill for the touching area or for every matching pixel.
 - Text in seven fonts, at every size up to 96 pixels. Until you close the file you can tap a text to move it, reword it or restyle it. The saved PNG holds plain pixels.
 - Select an area to move, copy, cut, paste, flip, rotate or delete it. A copy can go to another frame, where it lands in the same place, or to another file.
+- Swap one colour for another in every frame at once, with a preview, for variants of the same character.
 - Colour wheel, brightness, opacity and hex. Favourite and recent colours are remembered in the browser.
 - Pinch or scroll to zoom, two fingers to pan, and a magnifier that shows the pixel under your finger.
 - Undo and redo, mirror drawing, previous frame shown through, and frame actions: add, duplicate, move, flip, shift, clear, delete.

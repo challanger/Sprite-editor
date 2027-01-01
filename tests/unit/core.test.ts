@@ -1,6 +1,6 @@
 import { frameAt, sequence } from '../../src/core/animation';
 import { hsToWheel, hsvToRgb, parseHex, rgbToHsv, toHex, wheelToHs } from '../../src/core/color';
-import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replaceColor, stamp } from '../../src/core/draw';
+import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, listColors, mirrored, replaceColor, stamp } from '../../src/core/draw';
 import { checkSize, frameOrigin, gridFor, leftover, readFrame, rebuild } from '../../src/core/grid';
 import { History, type Doc } from '../../src/core/history';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../../src/core/palette';
@@ -97,6 +97,9 @@ describe('drawing', () => {
     floodFill(b, 0, 0, BLUE); // same colour: must end
     floodFill(b, 9, 9, RED); // outside: ignored
     expect(show(b)).toEqual(['brb', 'rrb', 'bbb']);
+  });
+  test('lists the colours in use, most used first', () => {
+    expect(listColors(picture('rb.', 'b..'))).toEqual(['#0000ff', '#ff0000']);
   });
   test('mirror draws on both sides', () => {
     expect(canvas(4, 2, (r) => mirrored(r, { x: true, y: true }, RED)(0, 0))).toEqual(['r..r', 'r..r']);

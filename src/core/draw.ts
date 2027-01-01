@@ -1,4 +1,4 @@
-import { sameColor, type Color } from './color';
+import { sameColor, toHex, type Color } from './color';
 import { getPixel, setPixel, type Raster } from './raster';
 
 export interface Point { x: number; y: number }
@@ -98,9 +98,29 @@ export function floodFill(r: Raster, x: number, y: number, c: Color): void {
 /** Recolours every pixel that matches the one at x, y, touching or not. */
 export function replaceColor(r: Raster, x: number, y: number, c: Color): void {
   if (x < 0 || y < 0 || x >= r.width || y >= r.height) return;
-  const target = getPixel(r, x, y);
-  for (let j = 0; j < r.height; j++)
-    for (let i = 0; i < r.width; i++) if (sameColor(getPixel(r, i, j), target)) setPixel(r, i, j, c);
+  swapColor(r, getPixel(r, x, y), c);
+}
+
+/** Recolours every pixel of exactly one colour. Returns how many changed. */
+export function swapColor(r: Raster, from: Color, to: Color): number {
+  let n = 0;
+  for (let y = 0; y < r.height; y++)
+    for (let x = 0; x < r.width; x++) if (sameColor(getPixel(r, x, y), from)) { setPixel(r, x, y, to); n++; }
+  return n;
+}
+
+/** The colours in a picture as hex, most used first. Clear pixels are not a colour. */
+export function listColors(r: Raster): string[] {
+  const counts = new Map<number, number>();
+  const view = new DataView(r.data.buffer, r.data.byteOffset);
+  for (let i = 0; i < r.data.length; i += 4) {
+    if (r.data[i + 3]) {
+      const rgba = view.getUint32(i);
+      counts.set(rgba, (counts.get(rgba) ?? 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .map(([c]) => toHex({ r: c >>> 24, g: (c >>> 16) & 255, b: (c >>> 8) & 255, a: c & 255 }));
 }
 
 /** A plotter that repeats each pixel across the mirror lines that are on. */

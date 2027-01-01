@@ -66,6 +66,12 @@ export function relayText(frame: Raster, texts: TextItem[], id: number, next: Om
   return { frame: out, texts: result };
 }
 
+/** Keeps a text attached to its letters when a colour is swapped, both in the letters and in what they cover. */
+export function swapTextColor(t: TextItem, from: Color, to: Color): TextItem {
+  const [was, now] = [pack(from), pack(to)];
+  return { ...t, color: pack(t.color) === was ? to : t.color, under: t.under.map((c) => (c === was ? now : c)) };
+}
+
 /** The topmost text at a point. `slack` widens each text, because small letters are hard to hit with a finger. */
 export function textAt(texts: TextItem[], frame: number, p: Point, slack: number): TextItem | undefined {
   return texts.findLast((t) => t.frame === frame && t.text.trim() !== ''
