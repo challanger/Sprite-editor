@@ -5,7 +5,8 @@ import { useEffect, useRef } from 'react';
 import { frameAt, MAX_FPS, untilNextFrame } from '../core/animation';
 import { frameOrigin } from '../core/grid';
 import { createRaster, flipHorizontal, flipVertical, nudge } from '../core/raster';
-import { editor, panel, sheetCanvas, wide } from './app-state';
+import { cell, editor, panel, sheetCanvas, wide } from './app-state';
+import { addRow } from './Tiles';
 import { Icon } from './icons';
 
 function paint(canvas: HTMLCanvasElement, frame: number | null): void {
@@ -19,7 +20,7 @@ function paint(canvas: HTMLCanvasElement, frame: number | null): void {
   ctx.drawImage(sheetCanvas(), x, y, w, h, 0, 0, w, h);
 }
 
-function Thumb({ frame }: { frame: number }) {
+export function Thumb({ frame }: { frame: number }) {
   useSignals();
   const ref = useRef<HTMLCanvasElement>(null);
   const rev = editor.rev.value;
@@ -57,27 +58,32 @@ export function FramePanel() {
   void editor.rev.value;
   const { count, frameWidth, frameHeight } = editor.grid;
   const at = editor.frame.value;
+  const tiles = editor.tiles.value;
   const act = (run: () => void, stay = false) => () => { run(); if (!stay) panel.value = null; };
   return (
     <div className="actions">
       <div className="big-thumb"><Thumb frame={at} /></div>
       <div className="buttons">
-        <button type="button" onClick={act(() => editor.addFrame(false))}>Add blank after</button>
-        <button type="button" onClick={act(() => editor.addFrame(true))}>Duplicate</button>
-        <button type="button" disabled={at === 0} onClick={act(() => editor.moveFrame(-1), true)}>Move earlier</button>
-        <button type="button" disabled={at === count - 1} onClick={act(() => editor.moveFrame(1), true)}>Move later</button>
+        {!tiles && <>
+          <button type="button" onClick={act(() => editor.addFrame(false))}>Add blank after</button>
+          <button type="button" onClick={act(() => editor.addFrame(true))}>Duplicate</button>
+          <button type="button" disabled={at === 0} onClick={act(() => editor.moveFrame(-1), true)}>Move earlier</button>
+          <button type="button" disabled={at === count - 1} onClick={act(() => editor.moveFrame(1), true)}>Move later</button>
+        </>}
         <button type="button" onClick={act(() => editor.transform(flipHorizontal), true)}>Flip left–right</button>
         <button type="button" onClick={act(() => editor.transform(flipVertical), true)}>Flip up–down</button>
         <button type="button" onClick={act(() => editor.transform(() => createRaster(frameWidth, frameHeight)))}>Clear</button>
-        <button type="button" disabled={count < 2} onClick={act(() => editor.deleteFrame())}>Delete</button>
+        {tiles ? <button type="button" onClick={act(addRow)}>Add a row of tiles</button>
+          : <button type="button" disabled={count < 2} onClick={act(() => editor.deleteFrame())}>Delete</button>}
       </div>
+      {tiles && <p className="hint">Maps refer to tiles by number, so tiles cannot be moved or deleted here, and new ones go at the end. To copy a tile, use Select all and Copy with the select tool, then paste it on another.</p>}
       <h3>Shift the drawing by one pixel</h3>
       <div className="nudge">
         {([['Left', -1, 0], ['Up', 0, -1], ['Down', 0, 1], ['Right', 1, 0]] as const).map(([name, dx, dy]) => (
           <button type="button" key={name} aria-label={`Shift ${name.toLowerCase()}`} onClick={() => editor.transform((r) => nudge(r, dx, dy))}>{name}</button>
         ))}
       </div>
-      {editor.doc.texts.some((t) => t.frame === at) && <p className="warn">Flip, shift and clear make this frame’s text part of the picture, so it can no longer be edited. Undo brings that back.</p>}
+      {editor.doc.texts.some((t) => t.frame === at) && <p className="warn">Flip, shift and clear make this {cell()}’s text part of the picture, so it can no longer be edited. Undo brings that back.</p>}
       <p className="hint">Pixels that leave one side come back on the other. Undo reverses any of these.</p>
     </div>
   );

@@ -11,24 +11,26 @@ import { addFavorite, addRecent, readPalette, removeFavorite } from '../core/pal
 import { cloneRaster, createRaster, crop, getPixel, paste, restore, sameRaster, type Raster } from '../core/raster';
 import { around, contains, holdInside, lift, overlap, settle, type Rect, type Selection } from '../core/selection';
 import { bitmapText, type FontName } from '../core/text';
+import { addRow, guessTiles, namedAsTiles } from '../core/tiles';
 import { relayText, swapTextColor, textAt, type DrawText, type TextItem, type TextSpec } from '../core/textLayer';
 
 export type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'text' | 'picker' | 'select' | 'hand';
 export interface KeyValue { getItem(key: string): string | null; setItem(key: string, value: string): void }
-export interface Pending { fileName: string; sheet: Raster; guesses: Guess[]; isNew: boolean; info: FoundInfo | null; origin: Origin | null }
+export interface Pending { fileName: string; sheet: Raster; guesses: Guess[]; tileGuesses: Guess[]; tiles: boolean; isNew: boolean; info: FoundInfo | null; origin: Origin | null }
 /** Animations that belong to an image being opened, and where they were found. */
-export interface FoundInfo extends SheetInfo { from: 'file' | 'memory' }
+export interface FoundInfo extends SheetInfo { from: 'file' | 'memory'; tiles?: boolean }
 
 const FAVORITES = 'sprite-editor.favorites';
 const RECENT = 'sprite-editor.recent';
 const FILES = 'sprite-editor.files';
 const REMEMBERED_FILES = 100;
+const MAX_SIDE = 4096;
 const COLOR = 'sprite-editor.color';
 const STARTER = ['#1a1c2c', '#b13e53', '#ef7d57', '#ffcd75', '#38b764', '#3b5dc9', '#f4f4f4'];
 
 export class Editor {
   // The sheet is changed in place for speed. `rev` goes up on every change, so views read it to stay current.
-  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [], selection: null, animations: [] };
+  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [], selection: null, animations: [], tiles: false };
   readonly rev = signal(0);
   /** False until a sprite is opened or created. Until then `doc` is only a stand-in. */
   readonly opened = signal(false);
@@ -39,6 +41,9 @@ export class Editor {
   readonly frame = signal(0);
   readonly pending = signal<Pending | null>(null);
 
+  /** True for a tile set, where every tile keeps its number because maps refer to it. */
+  readonly tiles = computed(() => (this.rev.value, this.doc.tiles));
+
   readonly tool = signal<Tool>('pencil');
   readonly size = signal(1);
   readonly filled = signal(false);
@@ -46,6 +51,8 @@ export class Editor {
   readonly connected = signal(true);
   readonly mirror = signal<Mirror>({ x: false, y: false });
   readonly onion = signal(false);
+  /** Shows a tile repeated around itself. */
+  readonly repeat = signal(true);
   readonly text = signal('HI');
   readonly font = signal<FontName>('regular');
   readonly textSize = signal(8);
@@ -123,17 +130,20 @@ export class Editor {
   /** Puts a new image up for the user to approve its frame size. Nothing changes until they do. */
   propose(fileName: string, sheet: Raster, infoText?: string, origin: Origin | null = null): void {
     const info: FoundInfo | null = infoText !== undefined ? { ...readInfo(infoText), from: 'file' } : this.recall(fileName, sheet);
+    const tiles = info?.from === 'memory' ? !!info.tiles : !info && namedAsTiles(fileName);
     let guesses = guessFrames(sheet, fileName);
+    let tileGuesses = guessTiles(sheet, fileName);
     const size = info?.size;
-    if (size && !checkSize(sheet.width, sheet.height, size)) {
+    if (size && !checkSize(sheet.width, sheet.height, size, tiles)) {
       const same = (g: FrameSize) => g.frameWidth === size.frameWidth && g.frameHeight === size.frameHeight && g.margin === size.margin && g.spacing === size.spacing;
-      guesses = [{ grid: gridFor(sheet.width, sheet.height, size), score: 1, reason: info.from === 'file' ? 'From the JSON file' : 'What you used last time' },
-        ...guesses.filter((g) => !same(g.grid))];
+      const known: Guess = { grid: gridFor(sheet.width, sheet.height, size), score: 1, reason: info.from === 'file' ? 'From the JSON file' : 'What you used last time' };
+      guesses = [known, ...guesses.filter((g) => !same(g.grid))];
+      tileGuesses = [known, ...tileGuesses.filter((g) => !same(g.grid))];
     }
-    this.pending.value = { fileName, sheet, guesses, isNew: true, info: info?.animations.length ? info : null, origin };
+    this.pending.value = { fileName, sheet, guesses, tileGuesses, tiles, isNew: true, info: info?.animations.length ? info : null, origin };
   }
 
-  private remembered(): Record<string, { width: number; height: number; info: string }> {
+  private remembered(): Record<string, { width: number; height: number; info: string; tiles?: boolean }> {
     try {
       const v: unknown = JSON.parse(this.read(FILES) ?? '{}');
       return typeof v === 'object' && v !== null && !Array.isArray(v) ? v as ReturnType<Editor['remembered']> : {};
@@ -144,26 +154,29 @@ export class Editor {
   private recall(fileName: string, { width, height }: Raster): FoundInfo | null {
     const files = this.remembered();
     const found = Object.hasOwn(files, fileName) ? files[fileName] : null;
-    if (found?.width !== width || found.height !== height) return null;
-    try { return { ...readInfo(found.info), from: 'memory' }; } catch { return null; }
+    // A tile set may have gained rows elsewhere. Its tiles are still the same size.
+    if (found?.width !== width || (found.height !== height && !found.tiles)) return null;
+    try { return { ...readInfo(found.info), from: 'memory', tiles: !!found.tiles }; } catch { return null; }
   }
 
   infoText(): string { return writeInfo(this.fileName.value, this.doc.grid, this.doc.animations); }
 
-  /** Called after a save, so that opening the same file again brings its animations back. */
+  /** Called after a save, so that opening the same file again brings its animations, or its tile size, back. */
   rememberFile(): void {
     const name = this.fileName.value;
     const { [name]: had, ...rest } = this.remembered();
-    if (!had && !this.doc.animations.length) return;
+    const { tiles } = this.doc;
+    if (!had && !this.doc.animations.length && !tiles) return;
     const { width, height } = this.doc.sheet;
     const newest = Object.entries(rest).slice(1 - REMEMBERED_FILES);
-    this.write(FILES, JSON.stringify(Object.fromEntries([...newest, [name, { width, height, info: this.infoText() }]])));
+    this.write(FILES, JSON.stringify(Object.fromEntries([...newest, [name, { width, height, info: this.infoText(), tiles }]])));
   }
 
   /** Replaces the animations of the open sheet with those from a JSON file. Throws a message if they do not fit. */
   importAnimations(text: string): number {
     const info = readInfo(text);
     const { sheet, grid } = this.doc;
+    if (this.doc.tiles) throw new Error('This JSON file holds animations, and a tile set has none. Open it together with its image.');
     if (!info.animations.length) throw new Error('This JSON file has no animations in it.');
     if ((info.size && !sameNumbering(sheet.width, sheet.height, info.size, grid)) || !fitsSheet(info, grid.count))
       throw new Error('These animations are for a sheet with other frames. Open the JSON file together with its image.');
@@ -179,41 +192,43 @@ export class Editor {
     const { sheet, grid } = this.doc;
     const same = ({ grid: g }: Guess) => g.frameWidth === grid.frameWidth && g.frameHeight === grid.frameHeight
       && g.margin === grid.margin && g.spacing === grid.spacing;
-    const others = guessFrames(sheet, this.fileName.value).filter((g) => !same(g));
-    this.pending.value = { fileName: this.fileName.value, sheet, isNew: false, info: null, origin: null,
-      guesses: [{ grid, score: 1, reason: 'The size in use now' }, ...others] };
+    const now: Guess = { grid, score: 1, reason: 'The size in use now' };
+    const others = (list: Guess[]) => [now, ...list.filter((g) => !same(g))];
+    this.pending.value = { fileName: this.fileName.value, sheet, isNew: false, info: null, origin: null, tiles: this.doc.tiles,
+      guesses: others(guessFrames(sheet, this.fileName.value)), tileGuesses: others(guessTiles(sheet, this.fileName.value)) };
   }
 
-  /** True if the animations found for an image, or already on the sheet, still fit at this frame size. */
-  keepsAnimations(size: FrameSize): boolean {
+  /** True if the animations found for an image, or already on the sheet, still fit at this frame size. A tile set has none. */
+  keepsAnimations(size: FrameSize, tiles = false): boolean {
     const p = this.pending.value;
     if (!p) return true;
+    if (tiles) return !(p.isNew ? p.info?.animations : this.doc.animations)?.length;
     const { width, height } = p.sheet;
     if (!p.isNew) return sameNumbering(width, height, size, this.doc.grid);
     return !p.info || ((!p.info.size || sameNumbering(width, height, size, p.info.size)) && fitsSheet(p.info, gridFor(width, height, size).count));
   }
 
-  approve(size: FrameSize): void {
+  approve(size: FrameSize, tiles = false): void {
     const p = this.pending.value;
     if (!p) return;
     const grid = gridFor(p.sheet.width, p.sheet.height, size);
-    const keep = this.keepsAnimations(size);
+    const keep = this.keepsAnimations(size, tiles);
     if (p.isNew) {
-      this.load(p.sheet, grid, p.fileName, false, keep ? p.info?.animations : [], p.origin);
+      this.load(p.sheet, grid, p.fileName, false, keep ? p.info?.animations : [], p.origin, tiles);
       const o = p.origin;
       if (o && keep && Object.hasOwn(o.known, joinPath(o.folder, infoName(p.fileName)))) this.origin.value = { ...o, info: this.infoText() };
     }
     else {
-      this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [], selection: null, animations: keep ? this.doc.animations : [] }, 0); // text positions belong to the old frames
+      this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [], selection: null, animations: keep ? this.doc.animations : [], tiles }, 0); // text positions belong to the old frames
       this.playAnimation(null);
     }
     this.pending.value = null;
   }
 
-  load(sheet: Raster, grid: Grid, fileName: string, unsaved = false, animations: Omit<NamedAnimation, 'id'>[] = [], origin: Origin | null = null): void {
+  load(sheet: Raster, grid: Grid, fileName: string, unsaved = false, animations: Omit<NamedAnimation, 'id'>[] = [], origin: Origin | null = null, tiles = false): void {
     batch(() => {
       this.cancelStroke();
-      this.doc = { sheet, grid, texts: [], selection: null, animations: this.withIds(animations) };
+      this.doc = { sheet, grid, texts: [], selection: null, animations: this.withIds(animations), tiles };
       this.selectedText.value = null;
       this.history.clear();
       this.opened.value = true;
@@ -229,6 +244,11 @@ export class Editor {
   create(frameWidth: number, frameHeight: number, count: number): void {
     const size = { frameWidth, frameHeight, margin: 0, spacing: 0 };
     this.load(createRaster(frameWidth * count, frameHeight), { ...size, count }, 'sprite.png');
+  }
+
+  createTiles(frameWidth: number, frameHeight: number, columns: number, rows: number): void {
+    const size = { frameWidth, frameHeight, margin: 0, spacing: 0 };
+    this.load(createRaster(frameWidth * columns, frameHeight * rows), { ...size, count: columns * rows }, 'tiles.png', false, [], null, true);
   }
 
   // Colours
@@ -675,7 +695,21 @@ export class Editor {
     this.frame.value = Math.max(0, Math.min(this.doc.grid.count - 1, index));
   }
 
+  /** The only way a tile set grows. Returns a message if the picture would become too tall to open again. */
+  addTileRow(): string | null {
+    const { sheet, grid } = this.doc;
+    if (sheet.height + grid.frameHeight + grid.spacing > MAX_SIDE) return `The picture can be at most ${MAX_SIDE} pixels tall, so there is no room for another row.`;
+    this.cancelStroke();
+    const grown = addRow(sheet, grid);
+    const next = gridFor(grown.width, grown.height, grid);
+    this.replaceDoc({ ...this.doc, sheet: grown, grid: next, selection: null }, grid.count);
+    return null;
+  }
+
+  // The next three change frame numbers, so they leave a tile set alone.
+
   addFrame(copy: boolean): void {
+    if (this.doc.tiles) return;
     const frames = this.frames();
     const at = this.frame.value;
     const { frameWidth, frameHeight } = this.doc.grid;
@@ -685,6 +719,7 @@ export class Editor {
   }
 
   deleteFrame(): void {
+    if (this.doc.tiles) return;
     const frames = this.frames();
     if (frames.length < 2) return;
     const at = this.frame.value;
@@ -693,6 +728,7 @@ export class Editor {
   }
 
   moveFrame(by: -1 | 1): void {
+    if (this.doc.tiles) return;
     const frames = this.frames();
     const at = this.frame.value;
     const to = at + by;
@@ -716,7 +752,7 @@ export class Editor {
         const frame = renumber(t.frame);
         return frame === null ? [] : { ...t, frame };
       });
-      this.replaceDoc({ ...rebuild(this.doc.sheet, this.doc.grid, frames), texts: [...texts, ...extra], selection: null, animations }, select);
+      this.replaceDoc({ ...rebuild(this.doc.sheet, this.doc.grid, frames), texts: [...texts, ...extra], selection: null, animations, tiles: false }, select);
       if (this.activeAnimation.value) this.followAnimation(false);
       else if (everything) this.playAll();
       else this.playing.value = playing;

@@ -27,3 +27,21 @@ export function phaserCode(fileName: string, g: Grid, animations: NamedAnimation
     `this.anims.create({\n  key: ${quote(name)},\n  frames: this.anims.generateFrameNumbers(${texture}, { frames: [${frames.join(', ')}] }),\n  frameRate: ${fps},\n  repeat: ${loop === 'once' ? 0 : -1}${loop === 'pingpong' ? ',\n  yoyo: true' : ''}\n});`);
   return `${load}\n\n// create()\n${create.join('\n')}\n${play}`;
 }
+
+/**
+ * The code that shows a Tiled map drawn with this tile set. Tile size, margin and spacing come from the map.
+ * Tiled names a new tile set after its image, which is the name Phaser looks up.
+ */
+export function phaserTilesCode(fileName: string): string {
+  const texture = quote(textureKey(fileName));
+  const name = quote(fileName.replace(/\.[^.]*$/, ''));
+  return `// preload()
+this.load.image(${texture}, ${quote(fileName)});
+this.load.tilemapTiledJSON('map', 'map.json');
+
+// create()
+const map = this.make.tilemap({ key: 'map' });
+// First the tile set's name in Tiled, then the image loaded above.
+const tiles = map.addTilesetImage(${name}, ${texture});
+for (const { name } of map.layers) map.createLayer(name, tiles, 0, 0);`;
+}

@@ -4,8 +4,8 @@ import { paste, type Raster } from './raster';
 import type { Selection } from './selection';
 import type { TextItem } from './textLayer';
 
-/** `texts` are the ones that can still be edited. They last for the session and are never saved. */
-export interface Doc { sheet: Raster; grid: Grid; texts: TextItem[]; selection: Selection | null; animations: NamedAnimation[] }
+/** `texts` are the ones that can still be edited. They last for the session and are never saved. `tiles` is true for a tile set. */
+export interface Doc { sheet: Raster; grid: Grid; texts: TextItem[]; selection: Selection | null; animations: NamedAnimation[]; tiles: boolean }
 interface Change<T> { before: T; after: T }
 export type Entry =
   | { kind: 'patch'; frame: number; x: number; y: number; before: Raster; after: Raster; texts: Change<TextItem[]>; selection: Change<Selection | null>; animations: Change<NamedAnimation[]>; merge?: string }

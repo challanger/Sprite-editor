@@ -19,13 +19,17 @@ export function gridFor(width: number, height: number, size: FrameSize): Grid {
 export const singleFrame = (width: number, height: number): Grid =>
   ({ frameWidth: width, frameHeight: height, margin: 0, spacing: 0, count: 1 });
 
-export function checkSize(width: number, height: number, g: FrameSize): string | null {
+/** A tile set can hold far more tiles than an animation has frames. */
+export const maxCount = (tiles: boolean) => (tiles ? 16384 : 2048);
+
+export function checkSize(width: number, height: number, g: FrameSize, tiles = false): string | null {
+  const word = tiles ? 'tile' : 'frame';
   const whole = [g.frameWidth, g.frameHeight, g.margin, g.spacing].every(Number.isInteger);
-  if (!whole || g.frameWidth < 1 || g.frameHeight < 1) return 'Enter a whole number of at least 1 for the frame width and height.';
+  if (!whole || g.frameWidth < 1 || g.frameHeight < 1) return `Enter a whole number of at least 1 for the ${word} width and height.`;
   if (g.margin < 0 || g.spacing < 0) return 'Margin and spacing cannot be negative.';
   const { columns, rows } = layout(width, height, g);
-  if (columns * rows < 1) return `A frame this size does not fit in a ${width} × ${height} image.`;
-  if (columns * rows > 2048) return `That makes ${columns * rows} frames. The most this editor opens is 2048.`;
+  if (columns * rows < 1) return `A ${word} this size does not fit in a ${width} × ${height} image.`;
+  if (columns * rows > maxCount(tiles)) return `That makes ${columns * rows} ${word}s. The most this editor opens is ${maxCount(tiles)}.`;
   return null;
 }
 

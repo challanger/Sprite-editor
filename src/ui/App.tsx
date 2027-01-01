@@ -3,7 +3,7 @@ import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
 import { flipHorizontal, flipVertical, rotate } from '../core/raster';
 import type { Tool } from '../state/editor';
-import { editor, openFile, openFiles, panel, wide } from './app-state';
+import { cell, editor, openFile, openFiles, panel, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
 import { allowedSize, fonts, sizesOf } from './fonts';
 import { FrameStrip, PreviewPanel } from './Frames';
@@ -13,6 +13,7 @@ import { Notice } from './Notice';
 import { Panels } from './Panels';
 import { Stage } from './stage';
 import { Start } from './Start';
+import { TileBar, TilePicker } from './Tiles';
 
 const TOOLS: [Tool, string, string][] = [
   ['pencil', 'Pencil', 'b'], ['eraser', 'Eraser', 'e'], ['fill', 'Fill', 'g'], ['select', 'Select', 's'], ['line', 'Line', 'l'], ['rect', 'Box', 'r'],
@@ -29,7 +30,7 @@ function TopBar() {
       <h1>{editor.fileName.value}{editor.unsaved.value && <span aria-label=", not saved"> •</span>}</h1>
       <button type="button" className="icon" aria-label="Undo" disabled={!editor.canUndo.value} onClick={() => editor.undo()}><Icon name="undo" /></button>
       <button type="button" className="icon" aria-label="Redo" disabled={!editor.canRedo.value} onClick={() => editor.redo()}><Icon name="redo" /></button>
-      {!wide.value && <button type="button" className="icon" aria-label="Preview animation" onClick={() => { panel.value = 'preview'; }}><Icon name="play" /></button>}
+      {!wide.value && !editor.tiles.value && <button type="button" className="icon" aria-label="Preview animation" onClick={() => { panel.value = 'preview'; }}><Icon name="play" /></button>}
       <button type="button" className="icon main" aria-label="Save" onClick={() => saveSprite()}><Icon name="save" /></button>
     </header>
   );
@@ -172,7 +173,7 @@ function Options() {
       {tool === 'fill' && <>
         <Toggle on={editor.connected.value} label="Touching area" set={() => { editor.connected.value = true; }} />
         <Toggle on={!editor.connected.value} label="Every matching pixel" set={() => { editor.connected.value = false; }} />
-        <button type="button" onClick={() => { panel.value = 'swap'; }}>Swap in all frames…</button>
+        <button type="button" onClick={() => { panel.value = 'swap'; }}>Swap in all {cell()}s…</button>
       </>}
       {tool === 'text' && <TextOptions />}
       {tool === 'select' && <SelectOptions />}
@@ -187,7 +188,7 @@ function Options() {
         <Toggle on={mirror.x} label="Mirror ↔" set={(x) => { editor.mirror.value = { ...mirror, x }; }} />
         <Toggle on={mirror.y} label="Mirror ↕" set={(y) => { editor.mirror.value = { ...mirror, y }; }} />
       </>}
-      <Toggle on={editor.onion.value} label="Show previous frame" set={(v) => { editor.onion.value = v; }} />
+      {!editor.tiles.value && <Toggle on={editor.onion.value} label="Show previous frame" set={(v) => { editor.onion.value = v; }} />}
     </div>
   );
 }
@@ -209,7 +210,7 @@ export function App() {
     <div className="app">
       <TopBar />
       <StageView />
-      <FrameStrip />
+      {editor.tiles.value ? <TileBar /> : <FrameStrip />}
       <Options />
       <ColorBar />
       <nav className="tools" aria-label="Tools">
@@ -220,7 +221,8 @@ export function App() {
       </nav>
       {wide.value && <aside>
         <section aria-label="Colour"><h2>Colour</h2><ColorPanel /></section>
-        <section aria-label="Preview"><h2>Preview</h2><PreviewPanel /></section>
+        {editor.tiles.value ? <section aria-label="Tiles"><h2>Tiles</h2><TilePicker /></section>
+          : <section aria-label="Preview"><h2>Preview</h2><PreviewPanel /></section>}
       </aside>}
       <Panels />
     </div>

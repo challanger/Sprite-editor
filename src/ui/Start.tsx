@@ -8,9 +8,10 @@ export function Start() {
       <h1>Sprite editor</h1>
       <div className="start-choices">
         <button type="button" className="primary" onClick={() => { panel.value = 'new'; }}>New sprite</button>
+        <button type="button" onClick={() => { panel.value = 'new-tiles'; }}>New tile set</button>
         <button type="button" onClick={() => void openFile()}>Open from this device</button>
         <button type="button" onClick={() => { panel.value = 'github-open'; }}>Open from GitHub</button>
-        <p className="hint">Open a PNG sprite sheet, together with its JSON file if it has animations.</p>
+        <p className="hint">Open a PNG sprite sheet or tile set. If a sprite has animations, pick its JSON file too.</p>
       </div>
       <Notice />
     </main>

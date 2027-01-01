@@ -171,7 +171,7 @@ describe('grid', () => {
 });
 
 test('history undoes, redoes, and forgets the oldest step when memory runs out', () => {
-  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, texts: [], selection: null, animations: [] };
+  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, texts: [], selection: null, animations: [], tiles: false };
   const rest = { texts: { before: [], after: [] }, selection: { before: null, after: null }, animations: { before: [], after: [] } };
   const h = new History(40); // each step below costs 16 bytes
   let now = createRaster(2, 1);

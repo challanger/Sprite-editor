@@ -22,10 +22,10 @@ interface Analysis {
  * It looks for borders that no drawing crosses, cells that all hold something, and neighbours that
  * resemble each other, as frames of one animation do.
  */
-export function guessFrames(sheet: Raster, fileName = ''): Guess[] {
+export function guessFrames(sheet: Raster, fileName = '', maxFrames = MAX_FRAMES): Guess[] {
   const { width: W, height: H } = sheet;
   const guesses: Guess[] = [];
-  const named = fromName(fileName, W, H);
+  const named = fromName(fileName, W, H, maxFrames);
   if (named) guesses.push({ grid: named, score: 1, reason: 'The file name gives this size' });
 
   const a = analyse(sheet);
@@ -40,7 +40,7 @@ export function guessFrames(sheet: Raster, fileName = ''): Guess[] {
         const size = { frameWidth, frameHeight, margin, spacing };
         const { columns, rows } = layout(W, H, size);
         const n = columns * rows;
-        if (n < 2 || n > MAX_FRAMES) continue;
+        if (n < 2 || n > maxFrames) continue;
         // With gaps, sizes are rarely odd: demand a familiar one before believing in the gap.
         if (spacing && (frameWidth % 8 || frameHeight % 8)) continue;
         const cy = cleanliness(a.seamY, a.uniformY, H, frameHeight, margin, spacing);
@@ -90,11 +90,11 @@ export function guessFrames(sheet: Raster, fileName = ''): Guess[] {
 }
 
 /** "hero_32x48.png" or "run-strip6.png". The numbers must divide the image, or they mean something else. */
-function fromName(name: string, W: number, H: number): Grid | null {
+function fromName(name: string, W: number, H: number, maxFrames: number): Grid | null {
   const size = /(?:^|[^0-9a-z])(\d{1,4})x(\d{1,4})(?![0-9])/i.exec(name);
   if (size) {
     const [fw, fh] = [Number(size[1]), Number(size[2])];
-    if (fw && fh && W % fw === 0 && H % fh === 0 && (fw < W || fh < H) && (W * H) / (fw * fh) <= MAX_FRAMES)
+    if (fw && fh && W % fw === 0 && H % fh === 0 && (fw < W || fh < H) && (W * H) / (fw * fh) <= maxFrames)
       return { frameWidth: fw, frameHeight: fh, margin: 0, spacing: 0, count: (W * H) / (fw * fh) };
   }
   const strip = /strip[_-]?(\d{1,3})/i.exec(name);
