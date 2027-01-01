@@ -1,21 +1,59 @@
-name: Test
-on:
-  push:
+name: Checks
+
+# Runs on every push to any branch.
+on: push
+
 permissions:
   contents: read
+
+# A newer push to the same branch replaces a run that is still going. Runs on main always finish.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  test:
+  types:
+    name: Type check
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run typecheck
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
       - run: npm test
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npm run test:e2e
+
+  playwright:
+    name: Playwright (${{ matrix.device }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # a failure on one device should not hide the others
+      matrix:
+        include:
+          - { device: phone, browser: chromium }
+          - { device: desktop, browser: chromium }
+          - { device: iphone, browser: webkit }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run test:e2e -- --project=${{ matrix.device }}
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: playwright-report, path: playwright-report }
+        with:
+          name: playwright-report-${{ matrix.device }}
+          path: playwright-report

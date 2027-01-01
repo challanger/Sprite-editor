@@ -1,5 +1,7 @@
 # Sprite editor
 
+[![Checks](https://github.com/challanger/Sprite-editor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/challanger/Sprite-editor/actions/workflows/test.yml)
+
 A web-based pixel editor for Phaser sprite sheets. It is made for a phone first and also works on a desktop.
 
 ## Features
@@ -29,6 +31,8 @@ npm run build      # static files in dist/
 ```
 
 `IPHONE=1 npm run test:e2e` also tests Safari's engine, after `npx playwright install webkit`.
+
+Every push to any branch runs the type check, the unit tests and the Playwright tests on GitHub.
 
 ## How it is built
 
