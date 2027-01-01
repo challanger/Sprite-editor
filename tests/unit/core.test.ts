@@ -1,4 +1,4 @@
-import { frameAt, sequence } from '../../src/core/animation';
+import { frameAt, sequence, untilNextFrame } from '../../src/core/animation';
 import { readInfo, writeInfo } from '../../src/core/animationFile';
 import { hsToWheel, hsvToRgb, parseHex, rgbToHsv, toHex, wheelToHs } from '../../src/core/color';
 import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, listColors, mirrored, replaceColor, stamp } from '../../src/core/draw';
@@ -222,6 +222,8 @@ describe('animation and Phaser', () => {
     expect(frameAt([4, 5], 'loop', 10, 250)).toBe(4);
     expect(frameAt([4, 5], 'loop', 10, 150)).toBe(5);
     expect(frameAt([], 'loop', 10, 150)).toBeNull();
+    expect(untilNextFrame(10, 0)).toBe(100);
+    expect(untilNextFrame(10, 250)).toBe(50);
   });
   test('"once" rests on its last frame before it plays again', () => {
     const at = (ms: number) => frameAt([4, 5], 'once', 10, ms);
@@ -254,7 +256,7 @@ describe('animation and Phaser', () => {
   test('the JSON file is in the shape Phaser loads, and reads back the same', () => {
     const text = writeInfo('my hero.png', grid, [walk, hit, empty]);
     expect(JSON.parse(text).anims[0]).toEqual({ key: 'walk', type: 'frame', frames: [{ key: 'my-hero', frame: 0 }, { key: 'my-hero', frame: 2 }], frameRate: 6, repeat: -1, yoyo: true });
-    const plain = ({ id: _, ...a }: typeof walk | typeof hit) => a;
+    const plain = ({ name, frames, fps, loop }: typeof walk | typeof hit) => ({ name, frames, fps, loop });
     expect(readInfo(text)).toEqual({ size: { frameWidth: 16, frameHeight: 24, margin: 0, spacing: 2 }, animations: [plain(walk), plain(hit)] });
   });
 

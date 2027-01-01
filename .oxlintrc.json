@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "jsx-a11y", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // These two do not know signals: they take reading one for a stale value, and setting one for a forbidden change.
+    "react/exhaustive-deps": "off",
+    "react/immutability": "off",
+    // A named group of buttons has no tag of its own.
+    "jsx-a11y/prefer-tag-over-role": "off"
+  },
+  "ignorePatterns": ["dist", "dist-single"]
+}

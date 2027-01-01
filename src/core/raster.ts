@@ -38,6 +38,17 @@ export function crop(r: Raster, x: number, y: number, width: number, height: num
   return out;
 }
 
+/** Makes one area of `target` the same as in `src`, which has the same size. */
+export function restore(target: Raster, src: Raster, x: number, y: number, width: number, height: number): void {
+  const x0 = Math.max(0, x);
+  const x1 = Math.min(target.width, x + width);
+  if (x1 <= x0) return;
+  for (let row = Math.max(0, y); row < Math.min(target.height, y + height); row++) {
+    const from = (row * target.width + x0) * 4;
+    target.data.set(src.data.subarray(from, from + (x1 - x0) * 4), from);
+  }
+}
+
 /** Overwrites a region, transparency included. */
 export function paste(target: Raster, src: Raster, x: number, y: number): void {
   const x0 = Math.max(0, x);

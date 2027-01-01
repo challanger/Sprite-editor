@@ -19,6 +19,9 @@ export function frameAt(frames: number[], mode: LoopMode, fps: number, elapsedMs
   return s[Math.min(s.length - 1, Math.floor((elapsedMs * fps) / 1000) % (s.length + rest))];
 }
 
+/** How long until `frameAt` may give another frame, in milliseconds. */
+export const untilNextFrame = (fps: number, elapsedMs: number): number => 1000 / fps - (elapsedMs % (1000 / fps));
+
 /** Says why a name cannot be used, or null if it can. */
 export function checkName(name: string, others: string[]): string | null {
   if (!name.trim()) return 'Type a name first, such as walk.';

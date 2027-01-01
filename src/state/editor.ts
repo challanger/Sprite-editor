@@ -8,8 +8,8 @@ import { frameOrigin, checkSize, gridFor, readFrame, rebuild, sameNumbering, sin
 import { History, type Doc } from '../core/history';
 import { joinPath, type Origin } from '../core/origin';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../core/palette';
-import { cloneRaster, createRaster, crop, getPixel, paste, sameRaster, type Raster } from '../core/raster';
-import { contains, holdInside, lift, overlap, settle, type Rect, type Selection } from '../core/selection';
+import { cloneRaster, createRaster, crop, getPixel, paste, restore, sameRaster, type Raster } from '../core/raster';
+import { around, contains, holdInside, lift, overlap, settle, type Rect, type Selection } from '../core/selection';
 import { bitmapText, type FontName } from '../core/text';
 import { relayText, swapTextColor, textAt, type DrawText, type TextItem, type TextSpec } from '../core/textLayer';
 
@@ -90,6 +90,10 @@ export class Editor {
   /** The frame as it looks during a stroke, or null between strokes. */
   work: Raster | null = null;
   private base: Raster | null = null;
+  /** The area of `work` that changed since the view last asked. */
+  private dirty: Rect | null = null;
+  /** The area that the line, box or circle being dragged covers now. */
+  private shape: Rect | null = null;
   private start: Point = { x: 0, y: 0 };
   private last: Point = { x: 0, y: 0 };
   /** The text being placed or dragged, and the frame's texts with it at its new spot. */
@@ -282,6 +286,7 @@ export class Editor {
     this.base = readFrame(this.doc.sheet, this.doc.grid, this.frame.value);
     this.work = cloneRaster(this.base);
     this.start = this.last = p;
+    this.dirty = this.shape = null;
     this.extend(p);
   }
 
@@ -289,26 +294,55 @@ export class Editor {
     if (this.work && (p.x !== this.last.x || p.y !== this.last.y)) this.extend(p);
   }
 
+  /** Hands over the area of the stroke that needs to be drawn again, and starts a new one. */
+  takeDirty(): Rect | null {
+    const { dirty } = this;
+    this.dirty = null;
+    return dirty;
+  }
+
+  /** The area a brush can touch between two points, mirror images included. */
+  private reach(a: Point, b: Point, size: number): Rect {
+    const { frameWidth: width, frameHeight: height } = this.doc.grid;
+    const box = { x: Math.min(a.x, b.x) - size, y: Math.min(a.y, b.y) - size, width: Math.abs(a.x - b.x) + 1 + size * 2, height: Math.abs(a.y - b.y) + 1 + size * 2 };
+    const mirror = this.mirror.value;
+    const across = mirror.x ? around(box, { ...box, x: width - box.x - box.width }) : box;
+    return mirror.y ? around(across, { ...across, y: height - across.y - across.height }) : across;
+  }
+
   private extend(p: Point): void {
     const work = this.work!;
     const tool = this.tool.value;
     const size = this.size.value;
     const plot = mirrored(work, this.mirror.value, tool === 'eraser' ? TRANSPARENT : this.color.value);
-    const restart = () => work.data.set(this.base!.data);
+    const touch = (area: Rect) => { this.dirty = around(this.dirty, area); };
+    const whole = { x: 0, y: 0, width: work.width, height: work.height };
+    /** Takes back the shape as it was and makes room for the one to draw now. */
+    const reshape = (a: Point, b: Point) => {
+      if (this.shape) {
+        restore(work, this.base!, this.shape.x, this.shape.y, this.shape.width, this.shape.height);
+        touch(this.shape);
+      }
+      this.shape = this.reach(a, b, size);
+      touch(this.shape);
+    };
     switch (tool) {
       case 'pencil':
       case 'eraser':
         for (const q of linePoints(this.last, p)) stamp(q.x, q.y, size, plot);
+        touch(this.reach(this.last, p, size));
         break;
       case 'line':
-        restart();
+        reshape(this.start, p);
         for (const q of linePoints(this.start, p)) stamp(q.x, q.y, size, plot);
         break;
       case 'rect':
-      case 'ellipse':
-        restart();
-        (tool === 'rect' ? drawRect : drawEllipse)(work, boxFrom(this.start, p, this.equal.value), this.filled.value, size, plot);
+      case 'ellipse': {
+        const box = boxFrom(this.start, p, this.equal.value);
+        reshape({ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y1 });
+        (tool === 'rect' ? drawRect : drawEllipse)(work, box, this.filled.value, size, plot);
         break;
+      }
       case 'text': {
         // Text ignores the mirror, which would make it unreadable.
         const held = this.held!;
@@ -321,6 +355,7 @@ export class Editor {
           ? { frame: this.base!, texts: here } : relayText(this.base!, here, held.item.id, held.item, this.drawText);
         work.data.set(next.frame.data);
         held.texts = next.texts;
+        touch(whole);
         break;
       }
       case 'picker':
@@ -331,6 +366,7 @@ export class Editor {
         break;
       case 'select':
         this.dragArea(p);
+        touch(whole);
         break;
       case 'fill': // waits for the finger to lift, so a pinch never fills by accident
       case 'hand':

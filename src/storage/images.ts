@@ -1,4 +1,5 @@
 import { createRaster, type Raster } from '../core/raster';
+import type { Rect } from '../core/selection';
 
 const MAX_SIDE = 4096;
 
@@ -30,6 +31,11 @@ export function toCanvas(r: Raster, canvas = document.createElement('canvas')): 
   if (canvas.height !== r.height) canvas.height = r.height;
   canvas.getContext('2d')!.putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
   return canvas;
+}
+
+/** Copies one area of the raster to a canvas that already holds the rest. */
+export function updateCanvas(r: Raster, canvas: HTMLCanvasElement, { x, y, width, height }: Rect): void {
+  canvas.getContext('2d')!.putImageData(new ImageData(r.data, r.width, r.height), 0, 0, x, y, width, height);
 }
 
 export function encodePng(r: Raster): Promise<Blob> {
