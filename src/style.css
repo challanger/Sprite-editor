@@ -110,6 +110,19 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .heading { display: flex; align-items: center; justify-content: space-between; }
 .swatches { display: flex; flex-wrap: wrap; gap: 2px; }
 
+.github { display: grid; gap: 10px; }
+.github ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.github fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
+.github select { width: 100%; min-height: 44px; }
+a { color: var(--accent); }
+.place { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.check input { width: 22px; min-height: 22px; accent-color: var(--accent); }
+.sprites { display: grid; gap: 6px; max-height: 42dvh; overflow-y: auto; }
+.sprites button { display: grid; align-content: center; text-align: left; padding: 6px 14px; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.sprites small { color: var(--soft); }
+.account { display: flex; align-items: center; justify-content: space-between; }
+
 .swap .box { gap: 8px; }
 .swap .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--shell); }
 .swap .footer { flex-wrap: wrap; z-index: 1; }

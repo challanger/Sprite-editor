@@ -3,10 +3,11 @@ import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
 import { flipHorizontal, flipVertical, rotate } from '../core/raster';
 import type { Tool } from '../state/editor';
-import { editor, notice, openFile, openFiles, panel, saveFile, wide } from './app-state';
+import { editor, notice, openFile, openFiles, panel, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
 import { allowedSize, fonts, sizesOf } from './fonts';
 import { FrameStrip, PreviewPanel } from './Frames';
+import { account, blockedHere, saveSprite } from './github-state';
 import { Icon } from './icons';
 import { Panels } from './Panels';
 import { Stage } from './stage';
@@ -22,12 +23,12 @@ function TopBar() {
   return (
     <header className="top">
       <button type="button" className="icon" aria-label="Menu" onClick={() => { panel.value = 'menu'; }}><Icon name="menu" /></button>
-      <button type="button" className="icon" aria-label="Open image" onClick={() => void openFile()}><Icon name="open" /></button>
+      <button type="button" className="icon" aria-label="Open image" onClick={() => { if (account.value && !blockedHere) panel.value = 'github-open'; else void openFile(); }}><Icon name="open" /></button>
       <h1>{editor.fileName.value}{editor.unsaved.value && <span aria-label=", not saved"> •</span>}</h1>
       <button type="button" className="icon" aria-label="Undo" disabled={!editor.canUndo.value} onClick={() => editor.undo()}><Icon name="undo" /></button>
       <button type="button" className="icon" aria-label="Redo" disabled={!editor.canRedo.value} onClick={() => editor.redo()}><Icon name="redo" /></button>
       {!wide.value && <button type="button" className="icon" aria-label="Preview animation" onClick={() => { panel.value = 'preview'; }}><Icon name="play" /></button>}
-      <button type="button" className="icon main" aria-label="Save" onClick={() => void saveFile()}><Icon name="save" /></button>
+      <button type="button" className="icon main" aria-label="Save" onClick={() => saveSprite()}><Icon name="save" /></button>
     </header>
   );
 }
@@ -53,7 +54,7 @@ function StageView() {
         if (key === 'c') editor.copy();
         if (key === 'x') editor.cut();
         if (key === 'v') editor.pasteCopy();
-        if (key === 's') { e.preventDefault(); void saveFile(); }
+        if (key === 's') { e.preventDefault(); saveSprite(); }
         return;
       }
       if (e.altKey) return;

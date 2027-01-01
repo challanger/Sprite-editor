@@ -11,7 +11,7 @@ import './style.css';
 async function start(): Promise<void> {
   await loadFonts();
   const draft = await loadDraft().catch(() => undefined);
-  if (draft) editor.load(draft.sheet, draft.grid, draft.fileName, draft.unsaved, draft.animations);
+  if (draft) editor.load(draft.sheet, draft.grid, draft.fileName, draft.unsaved, draft.animations, draft.origin);
   else {
     const { sheet, grid } = sampleSprite();
     editor.load(sheet, grid, 'slime.png');
@@ -23,11 +23,11 @@ async function start(): Promise<void> {
     clearTimeout(timer);
     timer = 0;
     const { sheet, grid, animations } = editor.doc;
-    saveDraft({ sheet, grid, fileName: editor.fileName.value, unsaved: editor.unsaved.value, animations }).catch(() => {});
+    saveDraft({ sheet, grid, fileName: editor.fileName.value, unsaved: editor.unsaved.value, animations, origin: editor.origin.value }).catch(() => {});
   };
   let first = true;
   effect(() => {
-    void [editor.rev.value, editor.fileName.value, editor.unsaved.value];
+    void [editor.rev.value, editor.fileName.value, editor.unsaved.value, editor.origin.value];
     if (first) { first = false; return; }
     clearTimeout(timer);
     timer = window.setTimeout(save, 400);

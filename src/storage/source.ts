@@ -1,9 +1,8 @@
 export interface SpriteFile { name: string; blob: Blob }
 
 /**
- * Where sprites come from and go back to. The editor only knows this interface. A sprite is an image, plus a
- * JSON file when it has named animations.
- * Phase 2 adds a GitHub version next to LocalFiles, with a repo, branch and path behind the same two calls.
+ * Files on the device. A sprite is an image, plus a JSON file when it has named animations.
+ * GitHub (github.ts) is not a SpriteSource: it needs a repo, a branch, a message and an answer to conflicts.
  */
 export interface SpriteSource {
   /** Lets the user pick an image, its JSON file, or both. Empty if they back out. */

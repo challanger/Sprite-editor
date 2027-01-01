@@ -1,11 +1,12 @@
 import { batch, computed, signal } from '@preact/signals-core';
 import { checkName, type LoopMode, type NamedAnimation, type Playback } from '../core/animation';
-import { fitsSheet, readInfo, writeInfo, type SheetInfo } from '../core/animationFile';
+import { fitsSheet, infoName, readInfo, writeInfo, type SheetInfo } from '../core/animationFile';
 import { hsvToRgb, parseHex, rgbToHsv, sameColor, toHex, TRANSPARENT, type Color, type Hsv } from '../core/color';
 import { guessFrames, type Guess } from '../core/detect';
 import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replaceColor, stamp, swapColor, type Mirror, type Point } from '../core/draw';
 import { frameOrigin, checkSize, gridFor, readFrame, rebuild, sameNumbering, singleFrame, type FrameSize, type Grid } from '../core/grid';
 import { History, type Doc } from '../core/history';
+import { joinPath, type Origin } from '../core/origin';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../core/palette';
 import { cloneRaster, createRaster, crop, getPixel, paste, sameRaster, type Raster } from '../core/raster';
 import { contains, holdInside, lift, overlap, settle, type Rect, type Selection } from '../core/selection';
@@ -14,7 +15,7 @@ import { relayText, swapTextColor, textAt, type DrawText, type TextItem, type Te
 
 export type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'text' | 'picker' | 'select' | 'hand';
 export interface KeyValue { getItem(key: string): string | null; setItem(key: string, value: string): void }
-export interface Pending { fileName: string; sheet: Raster; guesses: Guess[]; isNew: boolean; info: FoundInfo | null }
+export interface Pending { fileName: string; sheet: Raster; guesses: Guess[]; isNew: boolean; info: FoundInfo | null; origin: Origin | null }
 /** Animations that belong to an image being opened, and where they were found. */
 export interface FoundInfo extends SheetInfo { from: 'file' | 'memory' }
 
@@ -31,6 +32,8 @@ export class Editor {
   readonly rev = signal(0);
   readonly fileName = signal('sprite.png');
   readonly unsaved = signal(false);
+  /** Where on GitHub the sprite came from, or null if it is not from there. */
+  readonly origin = signal<Origin | null>(null);
   readonly frame = signal(0);
   readonly pending = signal<Pending | null>(null);
 
@@ -112,7 +115,7 @@ export class Editor {
   // Files
 
   /** Puts a new image up for the user to approve its frame size. Nothing changes until they do. */
-  propose(fileName: string, sheet: Raster, infoText?: string): void {
+  propose(fileName: string, sheet: Raster, infoText?: string, origin: Origin | null = null): void {
     const info: FoundInfo | null = infoText !== undefined ? { ...readInfo(infoText), from: 'file' } : this.recall(fileName, sheet);
     let guesses = guessFrames(sheet, fileName);
     const size = info?.size;
@@ -121,7 +124,7 @@ export class Editor {
       guesses = [{ grid: gridFor(sheet.width, sheet.height, size), score: 1, reason: info.from === 'file' ? 'From the JSON file' : 'What you used last time' },
         ...guesses.filter((g) => !same(g.grid))];
     }
-    this.pending.value = { fileName, sheet, guesses, isNew: true, info: info?.animations.length ? info : null };
+    this.pending.value = { fileName, sheet, guesses, isNew: true, info: info?.animations.length ? info : null, origin };
   }
 
   private remembered(): Record<string, { width: number; height: number; info: string }> {
@@ -171,7 +174,7 @@ export class Editor {
     const same = ({ grid: g }: Guess) => g.frameWidth === grid.frameWidth && g.frameHeight === grid.frameHeight
       && g.margin === grid.margin && g.spacing === grid.spacing;
     const others = guessFrames(sheet, this.fileName.value).filter((g) => !same(g));
-    this.pending.value = { fileName: this.fileName.value, sheet, isNew: false, info: null,
+    this.pending.value = { fileName: this.fileName.value, sheet, isNew: false, info: null, origin: null,
       guesses: [{ grid, score: 1, reason: 'The size in use now' }, ...others] };
   }
 
@@ -189,7 +192,11 @@ export class Editor {
     if (!p) return;
     const grid = gridFor(p.sheet.width, p.sheet.height, size);
     const keep = this.keepsAnimations(size);
-    if (p.isNew) this.load(p.sheet, grid, p.fileName, false, keep ? p.info?.animations : []);
+    if (p.isNew) {
+      this.load(p.sheet, grid, p.fileName, false, keep ? p.info?.animations : [], p.origin);
+      const o = p.origin;
+      if (o && keep && Object.hasOwn(o.known, joinPath(o.folder, infoName(p.fileName)))) this.origin.value = { ...o, info: this.infoText() };
+    }
     else {
       this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [], selection: null, animations: keep ? this.doc.animations : [] }, 0); // text positions belong to the old frames
       this.playAnimation(null);
@@ -197,7 +204,7 @@ export class Editor {
     this.pending.value = null;
   }
 
-  load(sheet: Raster, grid: Grid, fileName: string, unsaved = false, animations: Omit<NamedAnimation, 'id'>[] = []): void {
+  load(sheet: Raster, grid: Grid, fileName: string, unsaved = false, animations: Omit<NamedAnimation, 'id'>[] = [], origin: Origin | null = null): void {
     batch(() => {
       this.cancelStroke();
       this.doc = { sheet, grid, texts: [], selection: null, animations: this.withIds(animations) };
@@ -205,6 +212,7 @@ export class Editor {
       this.history.clear();
       this.fileName.value = fileName;
       this.unsaved.value = unsaved;
+      this.origin.value = origin;
       this.frame.value = 0;
       this.rev.value++;
       this.playAnimation(this.doc.animations[0]?.id ?? null);

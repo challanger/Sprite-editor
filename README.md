@@ -16,6 +16,7 @@ A web-based pixel editor for Phaser sprite sheets. It is made for a phone first 
 - Undo and redo, mirror drawing, previous frame shown through, and frame actions: add, duplicate, move, flip, shift, clear, delete.
 - Preview any frames, in the order you pick them, and save the pick as a named animation with its own speed and loop style. Names follow their frames when you add, move or delete some.
 - Named animations are saved as a JSON file beside the PNG, in the format Phaser's `this.load.animation()` reads. Open both files together to get everything back. Checked with Phaser 3.90 and 4.3.
+- Open sprites from a GitHub repository and save them back as a commit, on any branch. The PNG and its JSON file go in together. If a file changed on GitHub since you opened it, the editor asks before it replaces it.
 - Copy the matching Phaser code.
 - Unsaved work is kept in the browser if the tab closes.
 
@@ -34,13 +35,19 @@ npm run build      # static files in dist/
 
 Every push to any branch runs the type check, the unit tests and the Playwright tests on GitHub.
 
+## GitHub
+
+The editor is at https://sprite-editor-bay.vercel.app. Vercel builds it from this repository, and it has no server of its own: the browser talks to GitHub's API directly.
+
+To connect, you create a [fine-grained token](https://github.com/settings/personal-access-tokens) limited to your game's repository, with Contents set to "Read and write", and paste it into the editor. The token is kept in that browser and sent only to `api.github.com`. Signing in with a GitHub button instead would need a server to finish the sign-in, because GitHub does not let a web page do that step.
+
 ## How it is built
 
 | Folder | What it holds |
 | --- | --- |
 | `src/core` | Frame guessing, drawing, undo, zoom, colour. Plain TypeScript with no browser or React. |
 | `src/state` | `Editor`, the state of the open sprite and what each tool does to it. |
-| `src/storage` | Opening and saving. `SpriteSource` is the interface a GitHub version will implement in phase 2. |
+| `src/storage` | Opening and saving: files on the device, GitHub (`github.ts`), and the draft kept in the browser. |
 | `src/ui` | React components, and `Stage`, which draws the canvas and reads touches. |
 
 `src/core/textLayer.ts` explains how a text stays editable although its letters are already in the sheet. The bundled pixel fonts (Tiny5, Press Start 2P, Silkscreen) are under the SIL Open Font License.

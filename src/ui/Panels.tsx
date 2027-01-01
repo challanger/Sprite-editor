@@ -6,6 +6,7 @@ import { editor, openFile, panel, saveFile, say } from './app-state';
 import { ColorPanel } from './Color';
 import { Dialog } from './Dialog';
 import { FramePanel, PreviewPanel } from './Frames';
+import { OpenFromGitHub, SaveToGitHub } from './GitHub';
 import { SwapPanel } from './Swap';
 import { FrameSetup } from './FrameSetup';
 
@@ -18,9 +19,11 @@ function Menu() {
   return (
     <div className="menu">
       <button type="button" onClick={() => { close(); void openFile(); }}>Open image or animations</button>
+      <button type="button" onClick={() => { panel.value = 'github-open'; }}>Open from GitHub</button>
       <button type="button" onClick={() => { panel.value = 'new'; }}>New sprite</button>
       <button type="button" onClick={() => { panel.value = 'swap'; }}>Swap a colour</button>
       <button type="button" onClick={() => { close(); void saveFile(); }}>{named ? 'Save PNG and animations' : 'Save as PNG'}</button>
+      <button type="button" onClick={() => { panel.value = 'github-save'; }}>Save to GitHub</button>
       {named && <button type="button" onClick={() => { close(); void saveFile('json'); }}>Save only the animations (JSON)</button>}
       <button type="button" onClick={() => { close(); editor.reviewFrames(); }}>Change frame size</button>
       <button type="button" onClick={() => { panel.value = 'phaser'; }}>Phaser code</button>
@@ -88,6 +91,7 @@ function Phaser() {
 const PANELS = {
   menu: ['Sprite', Menu], new: ['New sprite', NewSprite], color: ['Colour', ColorPanel],
   preview: ['Preview', PreviewPanel], frame: ['Frame', FramePanel], phaser: ['Phaser code', Phaser], swap: ['Swap a colour', SwapPanel],
+  'github-open': ['Open from GitHub', OpenFromGitHub], 'github-save': ['Save to GitHub', SaveToGitHub],
 } as const;
 
 export function Panels() {
