@@ -23,10 +23,13 @@ export async function openPng(page: Page, name: string, buffer: Buffer, json?: B
   ]);
 }
 
-/** Starts a blank sprite through the menu. */
+/** Starts a blank sprite, from the start screen or through the menu. */
 export async function blank(page: Page, size: number, frames = 1): Promise<void> {
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByRole('button', { name: 'New sprite' }).click();
+  const menu = page.getByRole('button', { name: 'Menu' });
+  const create = page.getByRole('button', { name: 'New sprite' });
+  await menu.or(create).waitFor();
+  if (await menu.isVisible()) await menu.click();
+  await create.click();
   await page.getByLabel('Width').fill(String(size));
   await page.getByLabel('Height').fill(String(size));
   await page.getByRole('spinbutton', { name: 'Frames' }).fill(String(frames));

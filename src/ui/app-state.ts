@@ -42,6 +42,7 @@ export async function openFiles(files: SpriteFile[]): Promise<void> {
       editor.propose(image.name, await decodeImage(image.blob), await json?.blob.text());
       panel.value = null;
     } else if (json) {
+      if (!editor.opened.value) throw new Error('This file holds only animations. Open it together with its image.');
       const n = editor.importAnimations(await json.blob.text());
       panel.value = wide.value ? null : 'preview';
       say(`Added ${n} ${n === 1 ? 'animation' : 'animations'} from ${json.name}`);

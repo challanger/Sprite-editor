@@ -30,6 +30,8 @@ export class Editor {
   // The sheet is changed in place for speed. `rev` goes up on every change, so views read it to stay current.
   doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [], selection: null, animations: [] };
   readonly rev = signal(0);
+  /** False until a sprite is opened or created. Until then `doc` is only a stand-in. */
+  readonly opened = signal(false);
   readonly fileName = signal('sprite.png');
   readonly unsaved = signal(false);
   /** Where on GitHub the sprite came from, or null if it is not from there. */
@@ -214,6 +216,7 @@ export class Editor {
       this.doc = { sheet, grid, texts: [], selection: null, animations: this.withIds(animations) };
       this.selectedText.value = null;
       this.history.clear();
+      this.opened.value = true;
       this.fileName.value = fileName;
       this.unsaved.value = unsaved;
       this.origin.value = origin;

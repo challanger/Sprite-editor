@@ -4,6 +4,7 @@ import { blank, CLEAR, drag, makePng, openPng, save, setHex, spot, strip, tool }
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
+  await blank(page, 32, 6);
   await expect(page.locator('#stage')).toHaveAttribute('data-view', /./);
 });
 
@@ -13,7 +14,7 @@ test('opens a sheet: shows the guess, waits for approval, then loads the frames'
   await openPng(page, 'hero.png', strip(32, 4));
   const dialog = page.getByRole('dialog', { name: 'Check the frames' });
   await expect(dialog.getByRole('status')).toHaveText('4 frames of 32 × 32, 4 across and 1 down');
-  await expect(page.getByRole('heading', { name: 'slime.png' })).toBeAttached();
+  await expect(page.getByRole('heading', { name: 'sprite.png' })).toBeAttached();
   await dialog.getByRole('button', { name: 'Use these frames' }).click();
   await expect(frames(page)).toHaveCount(4);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('hero.png');
@@ -35,7 +36,7 @@ test('recognises a single picture, and cancel keeps the current sprite', async (
   await openPng(page, 'gem.png', strip(48, 1));
   await expect(page.getByRole('dialog').getByRole('status')).toHaveText('One frame, the whole picture');
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('slime.png');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('sprite.png');
 });
 
 test('a file that is not an image gives a message', async ({ page }) => {
@@ -250,6 +251,7 @@ test('the colour wheel, and favourites that survive a reload', async ({ page, is
   await expect(page.getByLabel('Hex')).toHaveValue(/^#ff0[0-9a-f]0[0-9a-f]$/);
   const hex = await page.getByLabel('Hex').inputValue();
   await page.getByRole('button', { name: 'Save current colour to favourites' }).last().click();
+  await page.waitForTimeout(700); // for the draft, so that the reload does not land on the start screen
   await page.reload();
   if (isMobile) await page.getByRole('button', { name: /Open the colour wheel/ }).click();
   const favorites = page.getByRole('group', { name: 'Favourite colours' });

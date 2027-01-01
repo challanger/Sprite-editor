@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { blank, drag, save, setHex, spot, tool } from './helpers';
 
-const ready = (page: Page) => expect(page.locator('#stage')).toHaveAttribute('data-view', /./);
+const ready = (page: Page) => expect(page.getByRole('heading', { name: 'Sprite editor' })).toBeVisible();
 
 test('sends the security rules, and they stop a request to another address', async ({ page }) => {
   const res = await page.goto('/');
@@ -62,7 +62,6 @@ test('shows a way back when the editor crashes', async ({ page }) => {
   await page.getByRole('button', { name: 'Start over without this drawing' }).click();
   await page.getByRole('button', { name: 'Yes, delete the drawing and start over' }).click();
   await ready(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('slime.png');
 });
 
 test.describe('offline', () => {
@@ -78,7 +77,6 @@ test.describe('offline', () => {
     await context.setOffline(true);
     await page.reload();
     await ready(page);
-    await page.getByRole('button', { name: 'Menu' }).waitFor();
     await blank(page, 16);
     await setHex(page, '#123456');
     await drag(page, [3, 3]);

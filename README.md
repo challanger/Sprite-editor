@@ -6,6 +6,7 @@ A web-based pixel editor for Phaser sprite sheets. It is made for a phone first 
 
 ## Features
 
+- Start with a new sprite, or open one from your device or GitHub. Your last drawing comes back by itself.
 - Open an image from your device. The editor guesses whether it is one picture or a sheet of frames, shows the borders, and waits for you to approve or type your own size, margin and spacing.
 - Pencil, eraser (1 to 16 pixels), line, box, circle, text, eyedropper, and fill for the touching area or for every matching pixel.
 - Text in seven fonts, at every size up to 96 pixels. Until you close the file you can tap a text to move it, reword it or restyle it. The saved PNG holds plain pixels.
