@@ -17,7 +17,7 @@ A web-based pixel editor for Phaser sprite sheets. It is made for a phone first 
 - Undo and redo, mirror drawing, previous frame shown through, and frame actions: add, duplicate, move, flip, shift, clear, delete.
 - Preview any frames, in the order you pick them, and save the pick as a named animation with its own speed and loop style. Names follow their frames when you add, move or delete some.
 - Named animations are saved as a JSON file beside the PNG, in the format Phaser's `this.load.animation()` reads. Open both files together to get everything back. Checked with Phaser 3.90 and 4.3.
-- Edit tile sets for [Tiled](https://www.mapeditor.org) maps. Pick a tile from the whole sheet and see it repeated around itself while you draw. Tiles keep their numbers, so existing maps stay right.
+- Edit tile sets for [Tiled](https://www.mapeditor.org) maps. Pick a tile from the whole sheet and see it repeated around itself while you draw, or open several tiles as one picture for a tree or a house. Tiles keep their numbers, so existing maps stay right.
 - Open sprites from a GitHub repository and save them back as a commit, on any branch. The PNG and its JSON file go in together. If a file changed on GitHub since you opened it, the editor asks before it replaces it.
 - Copy the matching Phaser code.
 - Unsaved work is kept in the browser if the tab closes or the editor crashes.
@@ -46,6 +46,8 @@ Every push to any branch runs the linter, the type check, the unit tests and the
 Choose "Tile set" when you open or create a picture, or later with "Change tile size or type" in the menu.
 
 A map stores each tile as a number, counted row by row from the top left. An existing map stays right as long as the picture keeps its number of columns, tile size, margin, spacing and file name. So a tile set only grows by whole rows at the bottom, and tiles cannot be inserted, moved or deleted. Checked with Tiled and with Phaser 3.90 and 4.3.
+
+"Several tiles" in the tile picker opens a block: tap two opposite corners. With a mouse, hold Shift and click the other corner. The block is drawn as one picture, and each part is saved in its own tile.
 
 Phaser has two needs of its own. The map must be exported as JSON with its tile sets embedded, and a tile set with a margin needs it on all four sides. The editor warns about a missing margin.
 

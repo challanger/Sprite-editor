@@ -2,6 +2,7 @@ import type { Color } from './color';
 import type { Point } from './draw';
 import { cloneRaster, type Raster } from './raster';
 import type { FontName } from './text';
+import type { Block } from './tiles';
 
 /** What a text looks like, independent of where the letters come from (built-in bitmaps or a browser font). */
 export interface TextShape { width: number; height: number; points: Point[] }
@@ -16,6 +17,7 @@ export interface TextSpec { text: string; font: FontName; size: number; color: C
 export interface TextItem extends TextSpec {
   id: number;
   frame: number;
+  block?: Block;
   width: number;
   height: number;
   at: number[];
@@ -72,8 +74,8 @@ export function swapTextColor(t: TextItem, from: Color, to: Color): TextItem {
   return { ...t, color: pack(t.color) === was ? to : t.color, under: t.under.map((c) => (c === was ? now : c)) };
 }
 
-/** The topmost text at a point. `slack` widens each text, because small letters are hard to hit with a finger. */
-export function textAt(texts: TextItem[], frame: number, p: Point, slack: number): TextItem | undefined {
-  return texts.findLast((t) => t.frame === frame && t.text.trim() !== ''
+/** The topmost of these texts at a point. `slack` widens each text, because small letters are hard to hit with a finger. */
+export function textAt(texts: TextItem[], p: Point, slack: number): TextItem | undefined {
+  return texts.findLast((t) => t.text.trim() !== ''
     && p.x >= t.x - slack && p.x < t.x + t.width + slack && p.y >= t.y - slack && p.y < t.y + t.height + slack);
 }

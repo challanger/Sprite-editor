@@ -1,5 +1,6 @@
 import type { Point } from './draw';
 import { createRaster, crop, paste, type Raster } from './raster';
+import type { Block } from './tiles';
 
 export interface Rect { x: number; y: number; width: number; height: number }
 
@@ -10,6 +11,7 @@ export interface Rect { x: number; y: number; width: number; height: number }
  */
 export interface Selection extends Rect {
   frame: number;
+  block?: Block;
   lifted: { pixels: Raster; under: Raster } | null;
 }
 

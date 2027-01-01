@@ -1,9 +1,9 @@
 import { gridFor } from '../../src/core/grid';
 import { phaserTilesCode } from '../../src/core/phaser';
-import { createRaster, cloneRaster, setPixel } from '../../src/core/raster';
+import { cloneRaster, createRaster, flipHorizontal, setPixel } from '../../src/core/raster';
 import { addRow, guessTiles, namedAsTiles, phaserAgrees } from '../../src/core/tiles';
-import { Editor, type KeyValue } from '../../src/state/editor';
-import { picture, RED, show } from './helpers';
+import { Editor, type KeyValue, type Tool } from '../../src/state/editor';
+import { BLUE, picture, RED, show } from './helpers';
 
 const memory = (data = new Map<string, string>()): KeyValue => ({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) });
 const size = (frameWidth: number, margin = 0, spacing = 0) => ({ frameWidth, frameHeight: frameWidth, margin, spacing });
@@ -103,5 +103,102 @@ describe('the editor with a tile set', () => {
     expect(() => e.importAnimations('{"anims":[{"key":"a","frames":[0]}]}')).toThrow('tile set');
     e.undo();
     expect([e.tiles.value, e.doc.animations.length]).toEqual([false, 1]);
+  });
+});
+
+describe('several tiles as one picture', () => {
+  /** Three by two tiles of 2 pixels. With gaps, blue lines lie between them. */
+  const open = (spacing = 0) => {
+    const e = new Editor(memory());
+    const s = { ...size(2), spacing };
+    const sheet = createRaster(6 + 2 * spacing, 4 + spacing);
+    if (spacing) for (let y = 0; y < 5; y++) for (let x = 0; x < 8; x++) if (x % 3 === 2 || y === 2) setPixel(sheet, x, y, BLUE);
+    e.load(sheet, gridFor(sheet.width, sheet.height, s), 'tiles.png', false, [], null, true);
+    e.setHex('#f00');
+    return e;
+  };
+  const line = (e: Editor, tool: Tool, from: [number, number], to: [number, number]) => {
+    e.tool.value = tool;
+    e.beginStroke({ x: from[0], y: from[1] });
+    e.moveStroke({ x: to[0], y: to[1] });
+    e.endStroke();
+  };
+
+  test('two opposite corners open a block, in any order', () => {
+    const e = open();
+    e.selectBlock(5, 1);
+    expect([e.view, e.area]).toEqual([{ frame: 1, block: { across: 2, down: 2 } }, { width: 4, height: 4 }]);
+    e.selectBlock(3, 2);
+    expect(e.view).toEqual({ frame: 0, block: { across: 3, down: 2 } });
+    e.select(4);
+    expect(e.view).toEqual({ frame: 4, block: { across: 1, down: 1 } });
+  });
+
+  test('a stroke crosses the borders, and undo reopens the block it was drawn in', () => {
+    const e = open();
+    e.selectBlock(1, 5);
+    line(e, 'line', [0, 0], [3, 3]);
+    expect(show(e.doc.sheet)).toEqual(['..r...', '...r..', '....r.', '.....r']);
+    e.select(0);
+    e.undo();
+    expect(show(e.doc.sheet).join('')).not.toContain('r');
+    expect(e.view).toEqual({ frame: 1, block: { across: 2, down: 2 } });
+    e.redo();
+    expect(show(e.doc.sheet)[3]).toBe('.....r');
+  });
+
+  test('gaps between tiles are skipped and left as they are', () => {
+    const e = open(1);
+    const before = show(e.doc.sheet);
+    e.selectBlock(0, 4);
+    line(e, 'line', [0, 0], [3, 3]);
+    expect(show(e.doc.sheet)).toEqual(['r.b..b..', '.rb..b..', 'bbbbbbbb', '..br.b..', '..b.rb..']);
+    e.undo();
+    expect(show(e.doc.sheet)).toEqual(before);
+  });
+
+  test('flipping turns the block as a whole, and a swap counts the tiles it changed', () => {
+    const e = open();
+    e.selectBlock(0, 1);
+    line(e, 'pencil', [0, 0], [0, 0]);
+    e.transform(flipHorizontal);
+    expect(show(e.doc.sheet)[0]).toBe('...r..');
+    expect(e.swapColor(RED, BLUE, false)).toBe(1);
+    expect(e.view.block.across).toBe(2);
+    expect(e.swapColor(RED, BLUE, false)).toBe(0);
+    expect(e.swapColor(BLUE, RED, true)).toBe(1);
+    expect(e.view.block.across).toBe(2);
+  });
+
+  test('a selection belongs to the block it was made in', () => {
+    const e = open();
+    e.selectBlock(0, 4);
+    e.selectAll();
+    expect(e.activeSelection.value).toMatchObject({ width: 4, height: 4 });
+    e.select(0);
+    expect(e.activeSelection.value).toBeNull();
+  });
+
+  test('a text stops being editable once its tiles are drawn on in another view', () => {
+    const e = new Editor(memory());
+    e.createTiles(16, 16, 2, 1);
+    e.selectBlock(0, 1);
+    e.tool.value = 'text';
+    e.text.value = 'HI';
+    e.beginStroke({ x: 16, y: 8 });
+    e.endStroke();
+    e.select(0);
+    expect([e.activeText.value, e.doc.texts.length]).toEqual([null, 1]);
+    line(e, 'pencil', [0, 0], [0, 0]);
+    expect(e.doc.texts).toHaveLength(0);
+    e.undo();
+    expect(e.doc.texts).toHaveLength(1);
+  });
+
+  test('sprites always open one frame', () => {
+    const e = new Editor(memory());
+    e.create(2, 2, 4);
+    e.selectBlock(0, 3);
+    expect(e.view.block).toEqual({ across: 1, down: 1 });
   });
 });

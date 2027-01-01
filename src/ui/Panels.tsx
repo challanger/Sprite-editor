@@ -4,14 +4,14 @@ import { infoName } from '../core/animationFile';
 import { phaserCode, phaserTilesCode } from '../core/phaser';
 import { maxCount } from '../core/grid';
 import { phaserAgrees } from '../core/tiles';
-import { cell, editor, openFile, panel, saveFile, say } from './app-state';
+import { editor, openFile, panel, saveFile, say } from './app-state';
 import { ColorPanel } from './Color';
 import { Dialog } from './Dialog';
 import { FramePanel, PreviewPanel } from './Frames';
 import { OpenFromGitHub, SaveToGitHub } from './GitHub';
 import { SwapPanel } from './Swap';
 import { FrameSetup } from './FrameSetup';
-import { TilePicker } from './Tiles';
+import { openName, TilePicker } from './Tiles';
 
 const close = () => { panel.value = null; };
 
@@ -157,5 +157,5 @@ export function Panels() {
   if (editor.pending.value) return <FrameSetup key={editor.pending.value.fileName} pending={editor.pending.value} />;
   if (!panel.value) return null;
   const [title, Body] = PANELS[panel.value];
-  return <Dialog key={panel.value} title={panel.value === 'frame' ? `${cell() === 'tile' ? 'Tile' : 'Frame'} ${editor.frame.value}` : panel.value === 'menu' && editor.tiles.value ? 'Tile set' : title} onClose={close} className={panel.value}><Body /></Dialog>;
+  return <Dialog key={panel.value} title={panel.value === 'frame' ? (editor.tiles.value ? openName() : `Frame ${editor.frame.value}`) : panel.value === 'menu' && editor.tiles.value ? 'Tile set' : title} onClose={close} className={panel.value}><Body /></Dialog>;
 }
