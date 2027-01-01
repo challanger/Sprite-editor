@@ -9,6 +9,7 @@ import { toCanvas, updateCanvas } from '../storage/images';
 
 const ZOOM_BAR = 44; // kept clear when fitting, so the buttons do not cover the drawing
 const LOUPE = 96;
+const REPEAT_ROOM = 1.5;
 const LOUPE_PIXELS = 12;
 
 /** Draws the current frame and turns touches, pen and mouse into strokes, panning and zooming. */
@@ -67,8 +68,8 @@ export class Stage {
     let shown = '';
     this.cleanup.push(effect(() => {
       const e = editor;
-      void [e.rev.value, e.frame.value, e.onion.value, e.mirror.value, e.tool.value, e.size.value, e.activeText.value, e.activeSelection.value];
-      const now = `${e.fileName.value} ${e.grid.frameWidth} ${e.grid.frameHeight}`;
+      void [e.rev.value, e.frame.value, e.onion.value, e.repeat.value, e.mirror.value, e.tool.value, e.size.value, e.activeText.value, e.activeSelection.value];
+      const now = `${e.fileName.value} ${e.grid.frameWidth} ${e.grid.frameHeight} ${this.repeats}`;
       if (now !== shown) { shown = now; this.fit(); }
       this.redraw();
     }));
@@ -82,10 +83,18 @@ export class Stage {
   private get image() { return { width: this.editor.grid.frameWidth, height: this.editor.grid.frameHeight }; }
   private get screen() { return { width: this.canvas.clientWidth, height: this.canvas.clientHeight }; }
 
+  private get repeats() { return this.editor.tiles.value && this.editor.repeat.value; }
+
   fit(): void {
     if (!this.screen.width) return;
     const { width, height } = this.screen;
-    this.setView(fitView(this.image, { width, height: height - ZOOM_BAR }));
+    const screen = { width, height: height - ZOOM_BAR };
+    const { image } = this;
+    if (this.repeats) {
+      // Leaves room for a good part of the copies around the tile.
+      const { scale } = fitView({ width: image.width * REPEAT_ROOM, height: image.height * REPEAT_ROOM }, screen, 0);
+      this.setView({ scale, x: (screen.width - image.width * scale) / 2, y: (screen.height - image.height * scale) / 2 });
+    } else this.setView(fitView(image, screen));
     this.fitted = true;
   }
 
@@ -184,10 +193,11 @@ export class Stage {
     const square = view.scale * Math.ceil(8 / view.scale);
     this.checker.setTransform(new DOMMatrix().translate(view.x, view.y).scale(square / 8));
     ctx.fillStyle = this.checker;
-    ctx.fillRect(view.x, view.y, w, h);
+    const copies = this.repeats ? 1 : 0;
+    ctx.fillRect(view.x - copies * w, view.y - copies * h, w * (1 + copies * 2), h * (1 + copies * 2));
 
     const n = editor.frame.value;
-    if (editor.onion.value && n > 0) {
+    if (editor.onion.value && !editor.doc.tiles && n > 0) {
       ctx.globalAlpha = 0.3;
       const key = `${editor.rev.value} ${n}`;
       if (key !== this.shownGhost) toCanvas(readFrame(editor.doc.sheet, editor.grid, n - 1), this.ghost);
@@ -196,7 +206,7 @@ export class Stage {
       ctx.globalAlpha = 1;
     }
     this.refresh();
-    ctx.drawImage(this.frameCanvas, view.x, view.y, w, h);
+    this.paste(view.x, view.y, w, h);
 
     if (view.scale >= 8) this.gridLines(w, h);
     ctx.lineWidth = 1;
@@ -220,6 +230,12 @@ export class Stage {
       this.cursor(this.hover);
       if (this.touch && this.mode === 'draw') this.loupe(this.hover);
     }
+  }
+
+  /** Draws the frame, and its copies if it repeats. */
+  private paste(x: number, y: number, w: number, h: number): void {
+    const n = this.repeats ? 1 : 0;
+    for (let row = -n; row <= n; row++) for (let column = -n; column <= n; column++) this.ctx.drawImage(this.frameCanvas, x + column * w, y + row * h, w, h);
   }
 
   /** Brings the frame's canvas up to date, copying only what a stroke touched since the last time. */
@@ -300,8 +316,10 @@ export class Stage {
     ctx.clip();
     this.checker.setTransform(new DOMMatrix().translate(x, y));
     ctx.fillStyle = this.checker;
-    ctx.fillRect(x, y, this.image.width * cell, this.image.height * cell);
-    ctx.drawImage(this.frameCanvas, x, y, this.image.width * cell, this.image.height * cell);
+    const [w, h] = [this.image.width * cell, this.image.height * cell];
+    const copies = this.repeats ? 1 : 0;
+    ctx.fillRect(x - copies * w, y - copies * h, w * (1 + copies * 2), h * (1 + copies * 2));
+    this.paste(x, y, w, h);
     ctx.restore();
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;

@@ -77,7 +77,8 @@ export async function saveRemote(hub: GitHub, place: Place, name: string, messag
   const info = editor.infoText();
   const files: RemoteFile[] = [{ path, blob: await encodePng(editor.doc.sheet) }];
   const otherBranch = here !== null && here.branch !== place.branch;
-  if (infoChanged(here, path, editor.doc.animations.length > 0, info) || (otherBranch && editor.doc.animations.length > 0))
+  // A tile set has no animations, and a JSON file beside it may well be a Tiled map.
+  if (!editor.doc.tiles && (infoChanged(here, path, editor.doc.animations.length > 0, info) || (otherBranch && editor.doc.animations.length > 0)))
     files.push({ path: joinPath(place.folder, infoName(name)), blob: new Blob([info], { type: 'application/json' }) });
   const { known, commit } = await hub.save({ ...place, message, files, known: here?.known ?? {}, replace });
   rememberPlace(place);

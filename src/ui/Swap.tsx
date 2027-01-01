@@ -5,7 +5,7 @@ import { parseHex } from '../core/color';
 import { listColors, swapColor } from '../core/draw';
 import { cloneRaster, type Raster } from '../core/raster';
 import { toCanvas } from '../storage/images';
-import { editor } from './app-state';
+import { cell, editor } from './app-state';
 import { ColorPanel, Swatch } from './Color';
 
 const SHOWN = 48;
@@ -35,7 +35,7 @@ export function SwapPanel() {
     return copy;
   }, [frame, from, to]);
 
-  if (!from) return <p>This sprite has no colours yet. Draw something first.</p>;
+  if (!from) return <p>This picture has no colours yet. Draw something first.</p>;
   const many = editor.grid.count > 1;
   const apply = () => {
     const frames = editor.swapColor(parseHex(from)!, parseHex(to)!, everyFrame.value);
@@ -58,17 +58,17 @@ export function SwapPanel() {
       </div>
       {colors.length > SHOWN && <p className="hint">These are the {SHOWN} most used of {colors.length} colours. For another one, pick it from the drawing with the eyedropper first.</p>}
       {many && <div className="choice" role="group" aria-label="Where to swap">
-        <button type="button" aria-pressed={everyFrame.value} onClick={() => { everyFrame.value = true; }}>All frames</button>
-        <button type="button" aria-pressed={!everyFrame.value} onClick={() => { everyFrame.value = false; }}>Only frame {editor.frame.value}</button>
+        <button type="button" aria-pressed={everyFrame.value} onClick={() => { everyFrame.value = true; }}>All {cell()}s</button>
+        <button type="button" aria-pressed={!everyFrame.value} onClick={() => { everyFrame.value = false; }}>Only {cell()} {editor.frame.value}</button>
       </div>}
       <h3>New colour</h3>
       <ColorPanel prefix="swap-" />
-      {to !== from && colors.includes(to) && <p className="warn">The sprite already uses {to}. After the swap the two can only be told apart again with Undo.</p>}
+      {to !== from && colors.includes(to) && <p className="warn">The picture already uses {to}. After the swap the two can only be told apart again with Undo.</p>}
       <div className="footer">
-        {current && <p role="status">{current.frames ? `Swapped in ${current.frames} ${current.frames === 1 ? 'frame' : 'frames'}.` : 'This frame does not use that colour.'}</p>}
+        {current && <p role="status">{current.frames ? `Swapped in ${current.frames} ${current.frames === 1 ? cell() : `${cell()}s`}.` : `This ${cell()} does not use that colour.`}</p>}
         {!!current?.frames && <button type="button" onClick={() => { chosen.value = current.from; editor.undo(); }}>Undo</button>}
         <button type="button" className="primary" disabled={to === from} onClick={apply}>
-          {many && everyFrame.value ? 'Swap in all frames' : 'Swap'}</button>
+          {many && everyFrame.value ? `Swap in all ${cell()}s` : 'Swap'}</button>
       </div>
       <p className="hint">Making a variant? Change the file name in the menu before you save, so the original stays as it is.</p>
     </div>

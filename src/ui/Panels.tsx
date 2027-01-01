@@ -1,14 +1,17 @@
 import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
 import { infoName } from '../core/animationFile';
-import { phaserCode } from '../core/phaser';
-import { editor, openFile, panel, saveFile, say } from './app-state';
+import { phaserCode, phaserTilesCode } from '../core/phaser';
+import { maxCount } from '../core/grid';
+import { phaserAgrees } from '../core/tiles';
+import { cell, editor, openFile, panel, saveFile, say } from './app-state';
 import { ColorPanel } from './Color';
 import { Dialog } from './Dialog';
 import { FramePanel, PreviewPanel } from './Frames';
 import { OpenFromGitHub, SaveToGitHub } from './GitHub';
 import { SwapPanel } from './Swap';
 import { FrameSetup } from './FrameSetup';
+import { TilePicker } from './Tiles';
 
 const close = () => { panel.value = null; };
 
@@ -21,16 +24,18 @@ function Menu() {
       <button type="button" onClick={() => { close(); void openFile(); }}>Open image or animations</button>
       <button type="button" onClick={() => { panel.value = 'github-open'; }}>Open from GitHub</button>
       <button type="button" onClick={() => { panel.value = 'new'; }}>New sprite</button>
+      <button type="button" onClick={() => { panel.value = 'new-tiles'; }}>New tile set</button>
       <button type="button" onClick={() => { panel.value = 'swap'; }}>Swap a colour</button>
       <button type="button" onClick={() => { close(); void saveFile(); }}>{named ? 'Save PNG and animations' : 'Save as PNG'}</button>
       <button type="button" onClick={() => { panel.value = 'github-save'; }}>Save to GitHub</button>
       {named && <button type="button" onClick={() => { close(); void saveFile('json'); }}>Save only the animations (JSON)</button>}
-      <button type="button" onClick={() => { close(); editor.reviewFrames(); }}>Change frame size</button>
+      <button type="button" onClick={() => { close(); editor.reviewFrames(); }}>{editor.tiles.value ? 'Change tile size or type' : 'Change frame size or type'}</button>
       <button type="button" onClick={() => { panel.value = 'phaser'; }}>Phaser code</button>
       <label className="field">File name
         <input id="file-name" defaultValue={editor.fileName.value} autoCapitalize="off" spellCheck={false}
           onBlur={(e) => { editor.fileName.value = e.currentTarget.value.trim() || 'sprite.png'; }} />
       </label>
+      {editor.tiles.value && <p className="hint">Your maps find this picture by its file name, so keep the name the same.</p>}
       <p className="hint">Your work is kept in this browser as you go. Save it to get the files for your game.</p>
     </div>
   );
@@ -65,13 +70,64 @@ function NewSprite() {
   );
 }
 
+function NewTiles() {
+  useSignals();
+  const width = useSignal(16);
+  const height = useSignal(16);
+  const columns = useSignal(8);
+  const rows = useSignal(8);
+  const ok = [width, height, columns, rows].every((s) => Number.isInteger(s.value) && s.value >= 1)
+    && width.value <= 512 && height.value <= 512 && width.value * columns.value <= 4096 && height.value * rows.value <= 4096 && columns.value * rows.value <= maxCount(true);
+  return (
+    <form className="new" onSubmit={(e) => { e.preventDefault(); if (ok) { editor.createTiles(width.value, height.value, columns.value, rows.value); close(); } }}>
+      <div className="choice" role="group" aria-label="Common sizes">
+        {[16, 32, 48, 64].map((n) => (
+          <button type="button" key={n} aria-pressed={width.value === n && height.value === n} onClick={() => { width.value = height.value = n; }}>{n} × {n}</button>
+        ))}
+      </div>
+      <div className="numbers">
+        {([['Tile width', width], ['Tile height', height], ['Columns', columns], ['Rows', rows]] as const).map(([label, s]) => (
+          <label className="field" key={label}>{label}
+            <input id={`new-${label.toLowerCase().replace(' ', '-')}`} type="number" inputMode="numeric" min={1} value={Number.isNaN(s.value) ? '' : s.value}
+              onChange={(e) => { s.value = e.currentTarget.valueAsNumber; }} />
+          </label>
+        ))}
+      </div>
+      <p className="hint">You can add rows later. The number of columns stays as it is, because your maps depend on it.</p>
+      {!ok && <p className="warn">Tiles can be up to 512 × 512, and the whole picture up to 4096 × 4096 with {maxCount(true)} tiles.</p>}
+      {editor.unsaved.value && <p className="warn">Your changes to {editor.fileName.value} are not saved. A new tile set replaces them.</p>}
+      <div className="footer"><button type="button" onClick={close}>Cancel</button><button className="primary" disabled={!ok}>Create</button></div>
+    </form>
+  );
+}
+
+const copyCode = (code: string) => navigator.clipboard.writeText(code).then(() => say('Copied'), () => say('Copying is blocked here. Select the text instead.'));
+
+function PhaserTiles() {
+  useSignals();
+  void editor.rev.value;
+  const code = phaserTilesCode(editor.fileName.value);
+  const { width, height } = editor.doc.sheet;
+  return (
+    <div className="phaser-body">
+      <p className="hint">Shows a map made in Tiled, in Phaser 3 or 4. Use your own map’s file name for map.json.</p>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <pre tabIndex={0}>{code}</pre>
+      <p className="hint">Phaser can only read a map that has its tile sets inside it. In Tiled, turn on “Embed tilesets” under Preferences, Export Options, then export the map as JSON. After you add tiles here, export your maps again.</p>
+      {!phaserAgrees(width, height, editor.grid) && <p className="warn">Phaser will count the tiles in this picture differently from Tiled, because it expects the margin on all four sides. Maps would show the wrong tiles.</p>}
+      <div className="footer"><button type="button" className="primary" onClick={() => void copyCode(code)}>Copy code</button></div>
+    </div>
+  );
+}
+
+const PhaserPanel = () => { useSignals(); return editor.tiles.value ? <PhaserTiles /> : <Phaser />; };
+
 function Phaser() {
   useSignals();
   const useJson = useSignal(true);
   const { animations } = editor.doc;
   const named = animations.some((a) => a.frames.length);
   const code = phaserCode(editor.fileName.value, editor.grid, animations, { frames: editor.playing.value, fps: editor.fps.value, loop: editor.loop.value }, useJson.value);
-  const copy = () => navigator.clipboard.writeText(code).then(() => say('Copied'), () => say('Copying is blocked here. Select the text instead.'));
   return (
     <div className="phaser-body">
       {named && <div className="choice" role="group" aria-label="Where the animations come from">
@@ -85,14 +141,14 @@ function Phaser() {
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <pre tabIndex={0}>{code}</pre>
       {named && <p className="hint">All sprites in a game share one list of animation names. If two sprites both have a “walk”, call them “hero-walk” and “slime-walk”.</p>}
-      <div className="footer"><button type="button" className="primary" onClick={copy}>Copy code</button></div>
+      <div className="footer"><button type="button" className="primary" onClick={() => void copyCode(code)}>Copy code</button></div>
     </div>
   );
 }
 
 const PANELS = {
-  menu: ['Sprite', Menu], new: ['New sprite', NewSprite], color: ['Colour', ColorPanel],
-  preview: ['Preview', PreviewPanel], frame: ['Frame', FramePanel], phaser: ['Phaser code', Phaser], swap: ['Swap a colour', SwapPanel],
+  menu: ['Sprite', Menu], new: ['New sprite', NewSprite], 'new-tiles': ['New tile set', NewTiles], tiles: ['Choose a tile', () => <TilePicker onPick={close} />], color: ['Colour', ColorPanel],
+  preview: ['Preview', PreviewPanel], frame: ['Frame', FramePanel], phaser: ['Phaser code', PhaserPanel], swap: ['Swap a colour', SwapPanel],
   'github-open': ['Open from GitHub', OpenFromGitHub], 'github-save': ['Save to GitHub', SaveToGitHub],
 } as const;
 
@@ -101,5 +157,5 @@ export function Panels() {
   if (editor.pending.value) return <FrameSetup key={editor.pending.value.fileName} pending={editor.pending.value} />;
   if (!panel.value) return null;
   const [title, Body] = PANELS[panel.value];
-  return <Dialog key={panel.value} title={panel.value === 'frame' ? `Frame ${editor.frame.value}` : title} onClose={close} className={panel.value}><Body /></Dialog>;
+  return <Dialog key={panel.value} title={panel.value === 'frame' ? `${cell() === 'tile' ? 'Tile' : 'Frame'} ${editor.frame.value}` : panel.value === 'menu' && editor.tiles.value ? 'Tile set' : title} onClose={close} className={panel.value}><Body /></Dialog>;
 }
