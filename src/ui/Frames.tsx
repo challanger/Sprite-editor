@@ -1,7 +1,7 @@
 import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
-import { frameAt } from '../core/animation';
+import { frameAt, MAX_FPS } from '../core/animation';
 import { frameOrigin } from '../core/grid';
 import { createRaster, flipHorizontal, flipVertical, nudge } from '../core/raster';
 import { editor, panel, sheetCanvas, wide } from './app-state';
@@ -82,6 +82,44 @@ export function FramePanel() {
   );
 }
 
+/** Picks which named animation the preview plays, and adds, renames or deletes them. */
+function Animations() {
+  useSignals();
+  void editor.rev.value;
+  const active = editor.activeAnimation.value;
+  const draft = useSignal('');
+  const problem = useSignal<string | null>(null);
+  const key = active?.id ?? null;
+  useEffect(() => { draft.value = active?.name ?? ''; problem.value = null; }, [key, active?.name]);
+  const submit = () => {
+    if (!active) problem.value = editor.nameAnimation(draft.value);
+    else if (draft.value.trim() !== active.name) problem.value = editor.renameAnimation(active.id, draft.value);
+  };
+  return (
+    <div className="animations">
+      {editor.doc.animations.length > 0 && <div className="strip" role="group" aria-label="Animations">
+        {editor.doc.animations.map((a) => (
+          <button type="button" key={a.id} aria-pressed={a.id === key} onClick={() => editor.playAnimation(a.id)}>{a.name}{a.frames.length ? '' : ' (no frames)'}</button>
+        ))}
+        <button type="button" aria-pressed={key === null} onClick={() => editor.playAnimation(null)}>+ New</button>
+      </div>}
+      <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <input id="animation-name" aria-label={active ? 'Animation name' : 'Name for a new animation'} placeholder="Name, such as walk" value={draft.value}
+          maxLength={40} autoCapitalize="off" autoComplete="off" spellCheck={false} aria-invalid={!!problem.value}
+          onChange={(e) => { draft.value = e.currentTarget.value; problem.value = null; }} />
+        {active ? <>
+          {draft.value.trim() !== active.name && <button className="primary">Rename</button>}
+          <button type="button" onClick={() => editor.deleteAnimation(active.id)}>Delete</button>
+        </> : <button className="primary">Save animation</button>}
+      </form>
+      {problem.value && <p className="warn" role="alert">{problem.value}</p>}
+      <p className="hint">{active ? `Changes below are kept in “${active.name}”.` : 'Pick frames, speed and loop below, then give them a name.'}</p>
+    </div>
+  );
+}
+
+const LOOPS = [['loop', 'Loop'], ['pingpong', 'Back and forth'], ['once', 'Once']] as const;
+
 export function PreviewPanel() {
   useSignals();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -113,20 +151,22 @@ export function PreviewPanel() {
         <canvas ref={canvas} aria-label="Animation preview" style={{ width: `${w * scale}px`, height: `${h * scale}px` }} />
         {!picked.length && <p>Tap frames below to play them.</p>}
       </div>
+      <Animations />
       <div className="controls">
         <button type="button" className="icon main" aria-label={running.value ? 'Pause' : 'Play'} onClick={() => { running.value = !running.value; }}>
           <Icon name={running.value ? 'pause' : 'play'} /></button>
         <label className="field">{editor.fps.value} frames a second
-          <input id="fps" type="range" min="1" max="30" value={editor.fps.value} onChange={(e) => { editor.fps.value = Number(e.currentTarget.value); }} />
+          <input id="fps" type="range" min="1" max={MAX_FPS} value={editor.fps.value} onChange={(e) => editor.setPlayback({ fps: Number(e.currentTarget.value) })} />
         </label>
       </div>
       <div className="choice" role="group" aria-label="Loop style">
-        <button type="button" aria-pressed={editor.loop.value === 'loop'} onClick={() => { editor.loop.value = 'loop'; }}>Loop</button>
-        <button type="button" aria-pressed={editor.loop.value === 'pingpong'} onClick={() => { editor.loop.value = 'pingpong'; }}>Back and forth</button>
+        {LOOPS.map(([mode, label]) => (
+          <button type="button" key={mode} aria-pressed={editor.loop.value === mode} onClick={() => editor.setPlayback({ loop: mode })}>{label}</button>
+        ))}
       </div>
       <div className="heading"><h3>Frames to play</h3>
         <span><button type="button" className="link" onClick={() => editor.playAll()}>All</button>
-          <button type="button" className="link" onClick={() => { editor.playing.value = []; }}>None</button></span>
+          <button type="button" className="link" onClick={() => editor.setPlayback({ frames: [] })}>None</button></span>
       </div>
       <div className="picker" role="group" aria-label="Frames to play">
         {Array.from({ length: count }, (_, i) => {

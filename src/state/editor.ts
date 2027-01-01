@@ -1,9 +1,10 @@
 import { batch, computed, signal } from '@preact/signals-core';
-import type { LoopMode } from '../core/animation';
+import { checkName, type LoopMode, type NamedAnimation, type Playback } from '../core/animation';
+import { fitsSheet, readInfo, writeInfo, type SheetInfo } from '../core/animationFile';
 import { hsvToRgb, parseHex, rgbToHsv, sameColor, toHex, TRANSPARENT, type Color, type Hsv } from '../core/color';
 import { guessFrames, type Guess } from '../core/detect';
 import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replaceColor, stamp, swapColor, type Mirror, type Point } from '../core/draw';
-import { frameOrigin, gridFor, readFrame, rebuild, singleFrame, type FrameSize, type Grid } from '../core/grid';
+import { frameOrigin, checkSize, gridFor, readFrame, rebuild, sameNumbering, singleFrame, type FrameSize, type Grid } from '../core/grid';
 import { History, type Doc } from '../core/history';
 import { addFavorite, addRecent, readPalette, removeFavorite } from '../core/palette';
 import { cloneRaster, createRaster, crop, getPixel, paste, sameRaster, type Raster } from '../core/raster';
@@ -13,16 +14,20 @@ import { relayText, swapTextColor, textAt, type DrawText, type TextItem, type Te
 
 export type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'text' | 'picker' | 'select' | 'hand';
 export interface KeyValue { getItem(key: string): string | null; setItem(key: string, value: string): void }
-export interface Pending { fileName: string; sheet: Raster; guesses: Guess[]; isNew: boolean }
+export interface Pending { fileName: string; sheet: Raster; guesses: Guess[]; isNew: boolean; info: FoundInfo | null }
+/** Animations that belong to an image being opened, and where they were found. */
+export interface FoundInfo extends SheetInfo { from: 'file' | 'memory' }
 
 const FAVORITES = 'sprite-editor.favorites';
 const RECENT = 'sprite-editor.recent';
+const FILES = 'sprite-editor.files';
+const REMEMBERED_FILES = 100;
 const COLOR = 'sprite-editor.color';
 const STARTER = ['#1a1c2c', '#b13e53', '#ef7d57', '#ffcd75', '#38b764', '#3b5dc9', '#f4f4f4'];
 
 export class Editor {
   // The sheet is changed in place for speed. `rev` goes up on every change, so views read it to stay current.
-  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [], selection: null };
+  doc: Doc = { sheet: createRaster(32, 32), grid: singleFrame(32, 32), texts: [], selection: null, animations: [] };
   readonly rev = signal(0);
   readonly fileName = signal('sprite.png');
   readonly unsaved = signal(false);
@@ -67,6 +72,13 @@ export class Editor {
   readonly playing = signal<number[]>([]);
   readonly fps = signal(8);
   readonly loop = signal<LoopMode>('loop');
+  private readonly selectedAnimation = signal<number | null>(null);
+  /** The named animation that the preview shows and its controls change, or null for a free pick of frames. */
+  readonly activeAnimation = computed<NamedAnimation | null>(() => {
+    void this.rev.value;
+    return this.doc.animations.find((a) => a.id === this.selectedAnimation.value) ?? null;
+  });
+  private nextAnimationId = 1;
 
   private readonly history = new History();
   readonly canUndo = computed(() => (this.rev.value, this.history.canUndo));
@@ -100,9 +112,58 @@ export class Editor {
   // Files
 
   /** Puts a new image up for the user to approve its frame size. Nothing changes until they do. */
-  propose(fileName: string, sheet: Raster): void {
-    this.pending.value = { fileName, sheet, guesses: guessFrames(sheet, fileName), isNew: true };
+  propose(fileName: string, sheet: Raster, infoText?: string): void {
+    const info: FoundInfo | null = infoText !== undefined ? { ...readInfo(infoText), from: 'file' } : this.recall(fileName, sheet);
+    let guesses = guessFrames(sheet, fileName);
+    const size = info?.size;
+    if (size && !checkSize(sheet.width, sheet.height, size)) {
+      const same = (g: FrameSize) => g.frameWidth === size.frameWidth && g.frameHeight === size.frameHeight && g.margin === size.margin && g.spacing === size.spacing;
+      guesses = [{ grid: gridFor(sheet.width, sheet.height, size), score: 1, reason: info.from === 'file' ? 'From the JSON file' : 'What you used last time' },
+        ...guesses.filter((g) => !same(g.grid))];
+    }
+    this.pending.value = { fileName, sheet, guesses, isNew: true, info: info?.animations.length ? info : null };
   }
+
+  private remembered(): Record<string, { width: number; height: number; info: string }> {
+    try {
+      const v: unknown = JSON.parse(this.read(FILES) ?? '{}');
+      return typeof v === 'object' && v !== null && !Array.isArray(v) ? v as ReturnType<Editor['remembered']> : {};
+    } catch { return {}; }
+  }
+
+  /** What this browser knows about a file of this name and size from the last time it was saved. */
+  private recall(fileName: string, { width, height }: Raster): FoundInfo | null {
+    const files = this.remembered();
+    const found = Object.hasOwn(files, fileName) ? files[fileName] : null;
+    if (found?.width !== width || found.height !== height) return null;
+    try { return { ...readInfo(found.info), from: 'memory' }; } catch { return null; }
+  }
+
+  infoText(): string { return writeInfo(this.fileName.value, this.doc.grid, this.doc.animations); }
+
+  /** Called after a save, so that opening the same file again brings its animations back. */
+  rememberFile(): void {
+    const name = this.fileName.value;
+    const { [name]: had, ...rest } = this.remembered();
+    if (!had && !this.doc.animations.length) return;
+    const { width, height } = this.doc.sheet;
+    const newest = Object.entries(rest).slice(1 - REMEMBERED_FILES);
+    this.write(FILES, JSON.stringify(Object.fromEntries([...newest, [name, { width, height, info: this.infoText() }]])));
+  }
+
+  /** Replaces the animations of the open sheet with those from a JSON file. Throws a message if they do not fit. */
+  importAnimations(text: string): number {
+    const info = readInfo(text);
+    const { sheet, grid } = this.doc;
+    if (!info.animations.length) throw new Error('This JSON file has no animations in it.');
+    if ((info.size && !sameNumbering(sheet.width, sheet.height, info.size, grid)) || !fitsSheet(info, grid.count))
+      throw new Error('These animations are for a sheet with other frames. Open the JSON file together with its image.');
+    this.changeAnimations(this.withIds(info.animations));
+    this.playAnimation(this.doc.animations[0].id);
+    return info.animations.length;
+  }
+
+  private withIds(list: Omit<NamedAnimation, 'id'>[]): NamedAnimation[] { return list.map((a) => ({ ...a, id: this.nextAnimationId++ })); }
 
   reviewFrames(): void {
     this.cancelStroke();
@@ -110,33 +171,43 @@ export class Editor {
     const same = ({ grid: g }: Guess) => g.frameWidth === grid.frameWidth && g.frameHeight === grid.frameHeight
       && g.margin === grid.margin && g.spacing === grid.spacing;
     const others = guessFrames(sheet, this.fileName.value).filter((g) => !same(g));
-    this.pending.value = { fileName: this.fileName.value, sheet, isNew: false,
+    this.pending.value = { fileName: this.fileName.value, sheet, isNew: false, info: null,
       guesses: [{ grid, score: 1, reason: 'The size in use now' }, ...others] };
+  }
+
+  /** True if the animations found for an image, or already on the sheet, still fit at this frame size. */
+  keepsAnimations(size: FrameSize): boolean {
+    const p = this.pending.value;
+    if (!p) return true;
+    const { width, height } = p.sheet;
+    if (!p.isNew) return sameNumbering(width, height, size, this.doc.grid);
+    return !p.info || ((!p.info.size || sameNumbering(width, height, size, p.info.size)) && fitsSheet(p.info, gridFor(width, height, size).count));
   }
 
   approve(size: FrameSize): void {
     const p = this.pending.value;
     if (!p) return;
     const grid = gridFor(p.sheet.width, p.sheet.height, size);
-    if (p.isNew) this.load(p.sheet, grid, p.fileName);
+    const keep = this.keepsAnimations(size);
+    if (p.isNew) this.load(p.sheet, grid, p.fileName, false, keep ? p.info?.animations : []);
     else {
-      this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [], selection: null }, 0); // text positions belong to the old frames
-      this.playAll();
+      this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [], selection: null, animations: keep ? this.doc.animations : [] }, 0); // text positions belong to the old frames
+      this.playAnimation(null);
     }
     this.pending.value = null;
   }
 
-  load(sheet: Raster, grid: Grid, fileName: string, unsaved = false): void {
+  load(sheet: Raster, grid: Grid, fileName: string, unsaved = false, animations: Omit<NamedAnimation, 'id'>[] = []): void {
     batch(() => {
       this.cancelStroke();
-      this.doc = { sheet, grid, texts: [], selection: null };
+      this.doc = { sheet, grid, texts: [], selection: null, animations: this.withIds(animations) };
       this.selectedText.value = null;
       this.history.clear();
       this.fileName.value = fileName;
       this.unsaved.value = unsaved;
       this.frame.value = 0;
-      this.playAll();
       this.rev.value++;
+      this.playAnimation(this.doc.animations[0]?.id ?? null);
     });
   }
 
@@ -283,7 +354,8 @@ export class Editor {
   private commitFrame(before: Raster, after: Raster, texts = this.doc.texts, merge?: string,
     selection: Selection | null = this.doc.selection && { ...this.doc.selection, lifted: null }): void {
     const { x, y } = frameOrigin(this.doc.sheet.width, this.doc.grid, this.frame.value);
-    this.history.push({ kind: 'patch', frame: this.frame.value, x, y, before, after, texts: { before: this.doc.texts, after: texts }, selection: { before: this.doc.selection, after: selection }, merge });
+    this.history.push({ kind: 'patch', frame: this.frame.value, x, y, before, after, texts: { before: this.doc.texts, after: texts }, selection: { before: this.doc.selection, after: selection },
+      animations: { before: this.doc.animations, after: this.doc.animations }, merge });
     paste(this.doc.sheet, after, x, y);
     this.doc = { ...this.doc, texts, selection };
     this.touched();
@@ -515,9 +587,9 @@ export class Editor {
       const count = this.doc.grid.count;
       this.doc = result.doc;
       this.frame.value = Math.min(result.frame, this.doc.grid.count - 1);
-      if (count !== this.doc.grid.count) this.playAll();
       this.editRun++;
       this.touched();
+      this.followAnimation(count !== this.doc.grid.count);
       if (this.activeText.value) this.showSettings(this.activeText.value);
     });
   }
@@ -589,14 +661,17 @@ export class Editor {
 
   private relist(frames: Raster[], select: number, renumber: (n: number) => number | null, extra: TextItem[] = []): void {
     const everything = this.playing.value.length === this.doc.grid.count;
-    const playing = this.playing.value.flatMap((n) => renumber(n) ?? []);
+    const follow = (list: number[]) => list.flatMap((n) => renumber(n) ?? []);
+    const playing = follow(this.playing.value);
+    const animations = this.doc.animations.map((a) => ({ ...a, frames: follow(a.frames) }));
     batch(() => {
       const texts = this.doc.texts.flatMap((t) => {
         const frame = renumber(t.frame);
         return frame === null ? [] : { ...t, frame };
       });
-      this.replaceDoc({ ...rebuild(this.doc.sheet, this.doc.grid, frames), texts: [...texts, ...extra], selection: null }, select);
-      if (everything) this.playAll();
+      this.replaceDoc({ ...rebuild(this.doc.sheet, this.doc.grid, frames), texts: [...texts, ...extra], selection: null, animations }, select);
+      if (this.activeAnimation.value) this.followAnimation(false);
+      else if (everything) this.playAll();
       else this.playing.value = playing;
     });
   }
@@ -613,13 +688,92 @@ export class Editor {
 
   get grid(): Grid { return this.doc.grid; }
 
-  // Preview
+  // Preview and animations
 
-  playAll(): void { this.playing.value = Array.from({ length: this.doc.grid.count }, (_, i) => i); }
+  playAll(): void { this.setPlayback({ frames: Array.from({ length: this.doc.grid.count }, (_, i) => i) }); }
 
   /** Frames play in the order they were picked. */
   togglePlaying(n: number): void {
     const list = this.playing.value;
-    this.playing.value = list.includes(n) ? list.filter((x) => x !== n) : [...list, n];
+    this.setPlayback({ frames: list.includes(n) ? list.filter((x) => x !== n) : [...list, n] });
+  }
+
+  /** Changes what the preview plays. If a named animation is selected, this edits it. */
+  setPlayback(change: Partial<Playback>): void {
+    batch(() => {
+      if (change.frames) this.playing.value = change.frames;
+      if (change.fps) this.fps.value = change.fps;
+      if (change.loop) this.loop.value = change.loop;
+      const active = this.activeAnimation.value;
+      if (active) this.updateAnimation(active.id, change);
+    });
+  }
+
+  /** Shows a named animation in the preview. Null goes back to picking freely, starting from every frame. */
+  playAnimation(id: number | null): void {
+    batch(() => {
+      this.editRun++;
+      this.selectedAnimation.value = id;
+      if (this.activeAnimation.value) this.followAnimation(false);
+      else this.playAll();
+    });
+  }
+
+  /** Brings the preview in line with the selected animation after something else changed it. */
+  private followAnimation(reset: boolean): void {
+    const a = this.activeAnimation.value;
+    if (a) {
+      this.playing.value = a.frames;
+      this.fps.value = a.fps;
+      this.loop.value = a.loop;
+    } else if (reset || this.selectedAnimation.value !== null) {
+      this.selectedAnimation.value = null;
+      this.playAll();
+    }
+  }
+
+  /** Saves what the preview plays under a name. Returns a message if the name cannot be used. */
+  nameAnimation(name: string): string | null {
+    const problem = checkName(name, this.doc.animations.map((a) => a.name))
+      ?? (this.playing.value.length ? null : 'Pick at least one frame first.');
+    if (problem) return problem;
+    const id = this.nextAnimationId++;
+    batch(() => {
+      this.changeAnimations([...this.doc.animations, { id, name: name.trim(), frames: this.playing.value, fps: this.fps.value, loop: this.loop.value }]);
+      this.playAnimation(id);
+    });
+    return null;
+  }
+
+  renameAnimation(id: number, name: string): string | null {
+    const problem = checkName(name, this.doc.animations.filter((a) => a.id !== id).map((a) => a.name));
+    if (!problem) this.updateAnimation(id, { name: name.trim() });
+    return problem;
+  }
+
+  deleteAnimation(id: number): void {
+    batch(() => {
+      this.changeAnimations(this.doc.animations.filter((a) => a.id !== id));
+      this.playAnimation(null);
+    });
+  }
+
+  private updateAnimation(id: number, change: Partial<NamedAnimation>): void {
+    const was = this.doc.animations.find((a) => a.id === id);
+    if (!was || (Object.keys(change) as (keyof NamedAnimation)[]).every((k) => JSON.stringify(change[k]) === JSON.stringify(was[k]))) return;
+    // Dragging the speed slider is one undo step; each frame picked is its own.
+    const merge = change.fps ? `${this.editRun} ${id} fps` : undefined;
+    this.changeAnimations(this.doc.animations.map((a) => (a.id === id ? { ...a, ...change } : a)), merge);
+  }
+
+  /** Records a change that leaves the picture alone, as a step with an empty patch. */
+  private changeAnimations(after: NamedAnimation[], merge?: string): void {
+    const nothing = createRaster(0, 0);
+    const { texts, selection, animations } = this.doc;
+    this.history.push({ kind: 'patch', frame: this.frame.value, x: 0, y: 0, before: nothing, after: nothing,
+      texts: { before: texts, after: texts }, selection: { before: selection, after: selection },
+      animations: { before: animations, after }, merge });
+    this.doc = { ...this.doc, animations: after };
+    this.touched();
   }
 }

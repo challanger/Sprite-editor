@@ -124,6 +124,12 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .preview .screen { display: grid; place-items: center; height: 200px; border-radius: 12px; }
 .preview .screen > * { grid-area: 1 / 1; }
 .preview .screen p { color: #25242b; }
+.animations { display: grid; gap: 6px; }
+.animations form { display: flex; gap: 6px; }
+.animations form input { flex: 1; }
+.phaser-body { display: grid; gap: 8px; }
+.phaser-body pre { margin: 0; max-height: 40dvh; overflow: auto; }
+.found { font-size: 14px; }
 .controls { display: flex; gap: 12px; align-items: center; }
 .controls .field { flex: 1; }
 .choice { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }

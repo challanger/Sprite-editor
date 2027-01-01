@@ -1,4 +1,5 @@
 import { frameAt, sequence } from '../../src/core/animation';
+import { readInfo, writeInfo } from '../../src/core/animationFile';
 import { hsToWheel, hsvToRgb, parseHex, rgbToHsv, toHex, wheelToHs } from '../../src/core/color';
 import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, listColors, mirrored, replaceColor, stamp } from '../../src/core/draw';
 import { checkSize, frameOrigin, gridFor, leftover, readFrame, rebuild } from '../../src/core/grid';
@@ -170,8 +171,8 @@ describe('grid', () => {
 });
 
 test('history undoes, redoes, and forgets the oldest step when memory runs out', () => {
-  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, texts: [], selection: null };
-  const rest = { texts: { before: [], after: [] }, selection: { before: null, after: null } };
+  const doc: Doc = { sheet: createRaster(2, 1), grid: { frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0, count: 1 }, texts: [], selection: null, animations: [] };
+  const rest = { texts: { before: [], after: [] }, selection: { before: null, after: null }, animations: { before: [], after: [] } };
   const h = new History(40); // each step below costs 16 bytes
   let now = createRaster(2, 1);
   for (const row of ['r.', 'rr', 'rb']) {
@@ -222,14 +223,48 @@ describe('animation and Phaser', () => {
     expect(frameAt([4, 5], 'loop', 10, 150)).toBe(5);
     expect(frameAt([], 'loop', 10, 150)).toBeNull();
   });
-  test('writes matching loader code', () => {
-    const grid = { frameWidth: 16, frameHeight: 24, margin: 0, spacing: 2, count: 4 };
-    const code = phaserCode("my hero's.png", grid, [0, 2], 6, 'pingpong');
-    expect(code).toContain("this.load.spritesheet('my-hero-s', 'my hero\\'s.png', {\n  frameWidth: 16, frameHeight: 24, spacing: 2\n});");
-    expect(code).toContain('{ frames: [0, 2] }');
-    expect(code).toContain('yoyo: true');
-    expect(phaserCode('a.png', { ...grid, count: 1 }, [0], 6, 'loop')).toContain("this.load.image('a', 'a.png')");
+  test('"once" rests on its last frame before it plays again', () => {
+    const at = (ms: number) => frameAt([4, 5], 'once', 10, ms);
+    expect([0, 100, 200, 1100, 1200, 1300].map(at)).toEqual([4, 5, 5, 5, 4, 5]);
+  });
+
+  const grid = { frameWidth: 16, frameHeight: 24, margin: 0, spacing: 2, count: 4 };
+  const walk = { id: 1, name: 'walk', frames: [0, 2], fps: 6, loop: 'pingpong' as const };
+  const hit = { id: 2, name: "can't", frames: [3], fps: 12, loop: 'once' as const };
+  const empty = { id: 3, name: 'later', frames: [], fps: 8, loop: 'loop' as const };
+  const free = { frames: [1], fps: 5, loop: 'loop' as const };
+
+  test('writes loader code for the preview, for every animation, or for the JSON file', () => {
+    const load = "this.load.spritesheet('my-hero-s', 'my hero\\'s.png', {\n  frameWidth: 16, frameHeight: 24, spacing: 2\n});";
+    const alone = phaserCode("my hero's.png", grid, [], free, true);
+    expect(alone).toContain(load);
+    expect(alone).toContain('{ frames: [1] }');
+    const full = phaserCode("my hero's.png", grid, [walk, hit, empty], free, false);
+    expect(full.match(/anims\.create/g)).toHaveLength(2);
+    expect(full).toContain('repeat: -1,\n  yoyo: true');
+    expect(full).toContain("key: 'can\\'t'");
+    const json = phaserCode("my hero's.png", grid, [walk, hit], free, true);
+    expect(json).toContain("this.load.animation('my-hero-s-animations', 'my hero\\'s.json');");
+    expect(json).toContain(".play('walk')");
+    expect(json).not.toContain('anims.create');
+    expect(phaserCode('a.png', { ...grid, count: 1 }, [], free, true)).toContain("this.load.image('a', 'a.png')");
     expect(textureKey('.png')).toBe('sprite');
+  });
+
+  test('the JSON file is in the shape Phaser loads, and reads back the same', () => {
+    const text = writeInfo('my hero.png', grid, [walk, hit, empty]);
+    expect(JSON.parse(text).anims[0]).toEqual({ key: 'walk', type: 'frame', frames: [{ key: 'my-hero', frame: 0 }, { key: 'my-hero', frame: 2 }], frameRate: 6, repeat: -1, yoyo: true });
+    const plain = ({ id: _, ...a }: typeof walk | typeof hit) => a;
+    expect(readInfo(text)).toEqual({ size: { frameWidth: 16, frameHeight: 24, margin: 0, spacing: 2 }, animations: [plain(walk), plain(hit)] });
+  });
+
+  test('reads files from elsewhere, and explains the ones it cannot use', () => {
+    const file = (...anims: unknown[]) => JSON.stringify({ anims });
+    expect(readInfo(file({ key: 'run', frames: [{ key: 'x', frame: '3' }], frameRate: 900, repeat: -1 }, { key: 'run', frames: [] }, null, { frames: [] })))
+      .toEqual({ size: null, animations: [{ name: 'run', frames: [3], fps: 60, loop: 'loop' }] });
+    expect(() => readInfo('{')).toThrow(/damaged/);
+    expect(() => readInfo('[]')).toThrow(/does not hold/);
+    expect(() => readInfo(file({ key: 'run', frames: [{ frame: 'run_01.png' }] }))).toThrow(/atlas/);
   });
 });
 

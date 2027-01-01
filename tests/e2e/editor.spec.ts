@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { blank, CLEAR, drag, makePng, openPng, save, setHex, spot, strip, tool } from './helpers';
 
@@ -344,6 +345,56 @@ test('previews only the chosen frames, in the chosen order', async ({ page, isMo
   expect(new Set(await seen())).toEqual(new Set(['4', '1']));
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(canvas).toHaveAttribute('data-frame', '4');
+});
+
+test('names animations, saves them as JSON, and opens them again', async ({ page, isMobile }) => {
+  const sheet = strip(32, 6);
+  const preview = async () => { if (isMobile) await page.getByRole('button', { name: 'Preview animation' }).click(); };
+  const close = async () => { if (isMobile) await page.getByRole('button', { name: 'Close' }).click(); };
+  const list = page.getByRole('group', { name: 'Animations', exact: true });
+  await openPng(page, 'hero.png', sheet);
+  await page.getByRole('button', { name: 'Use these frames' }).click();
+
+  await preview();
+  await page.getByRole('button', { name: 'Save animation' }).click();
+  await expect(page.getByRole('alert')).toContainText('Type a name');
+  await page.getByRole('button', { name: 'None' }).click();
+  for (const n of [1, 3, 2]) await page.getByRole('button', { name: `Play frame ${n}` }).click();
+  await page.getByLabel(/frames a second/).fill('12');
+  await page.getByRole('button', { name: 'Once', exact: true }).click();
+  await page.getByLabel('Name for a new animation').fill('walk');
+  await page.getByLabel('Name for a new animation').press('Enter');
+  await list.getByRole('button', { name: '+ New' }).click();
+  await page.getByLabel('Name for a new animation').fill('idle');
+  await page.getByRole('button', { name: 'Save animation' }).click();
+  await close();
+
+  const downloads: import('@playwright/test').Download[] = [];
+  page.on('download', (d) => downloads.push(d));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.notice')).toHaveText('Saved hero.png and hero.json');
+  await expect.poll(() => downloads.length).toBe(2);
+  const json = await readFile(await downloads[1].path());
+  expect(JSON.parse(json.toString()).anims[0]).toMatchObject({ key: 'walk', frames: [{ key: 'hero', frame: 1 }, { frame: 3 }, { frame: 2 }], frameRate: 12, repeat: 0 });
+
+  // Another device: nothing remembered, only the two files.
+  await page.evaluate(() => localStorage.clear());
+  await openPng(page, 'hero.png', sheet, json);
+  await expect(page.getByText('Animations in the JSON file: walk (3 frames), idle (6 frames).')).toBeVisible();
+  await page.getByRole('button', { name: 'Use these frames' }).click();
+  await preview();
+  await expect(list.getByRole('button', { name: 'walk' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel(/frames a second/)).toHaveValue('12');
+  await list.getByRole('button', { name: 'idle' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(list.getByRole('button')).toHaveText(['walk', '+ New']);
+  await close();
+
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Phaser code' }).click();
+  await expect(page.locator('pre')).toContainText("this.load.animation('hero-animations', 'hero.json')");
+  await page.getByRole('button', { name: 'All in code' }).click();
+  await expect(page.locator('pre')).toContainText('frames: [1, 3, 2]');
 });
 
 test('writes Phaser code for the sheet', async ({ page }) => {

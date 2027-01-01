@@ -1,5 +1,6 @@
 import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
+import { infoName } from '../core/animationFile';
 import { phaserCode } from '../core/phaser';
 import { editor, openFile, panel, saveFile, say } from './app-state';
 import { ColorPanel } from './Color';
@@ -12,19 +13,22 @@ const close = () => { panel.value = null; };
 
 function Menu() {
   useSignals();
+  void editor.rev.value;
+  const named = editor.doc.animations.length > 0;
   return (
     <div className="menu">
-      <button type="button" onClick={() => { close(); void openFile(); }}>Open image</button>
+      <button type="button" onClick={() => { close(); void openFile(); }}>Open image or animations</button>
       <button type="button" onClick={() => { panel.value = 'new'; }}>New sprite</button>
       <button type="button" onClick={() => { panel.value = 'swap'; }}>Swap a colour</button>
-      <button type="button" onClick={() => { close(); void saveFile(); }}>Save as PNG</button>
+      <button type="button" onClick={() => { close(); void saveFile(); }}>{named ? 'Save PNG and animations' : 'Save as PNG'}</button>
+      {named && <button type="button" onClick={() => { close(); void saveFile('json'); }}>Save only the animations (JSON)</button>}
       <button type="button" onClick={() => { close(); editor.reviewFrames(); }}>Change frame size</button>
       <button type="button" onClick={() => { panel.value = 'phaser'; }}>Phaser code</button>
       <label className="field">File name
         <input id="file-name" defaultValue={editor.fileName.value} autoCapitalize="off" spellCheck={false}
           onBlur={(e) => { editor.fileName.value = e.currentTarget.value.trim() || 'sprite.png'; }} />
       </label>
-      <p className="hint">Your work is kept in this browser as you go. Save it to get the PNG for your game.</p>
+      <p className="hint">Your work is kept in this browser as you go. Save it to get the files for your game.</p>
     </div>
   );
 }
@@ -60,12 +64,22 @@ function NewSprite() {
 
 function Phaser() {
   useSignals();
-  const code = phaserCode(editor.fileName.value, editor.grid, editor.playing.value, editor.fps.value, editor.loop.value);
+  const useJson = useSignal(true);
+  const { animations } = editor.doc;
+  const named = animations.some((a) => a.frames.length);
+  const code = phaserCode(editor.fileName.value, editor.grid, animations, { frames: editor.playing.value, fps: editor.fps.value, loop: editor.loop.value }, useJson.value);
   const copy = () => navigator.clipboard.writeText(code).then(() => say('Copied'), () => say('Copying is blocked here. Select the text instead.'));
   return (
-    <div>
-      <p className="hint">Loads this sheet in Phaser 3, with the frames and speed set in the preview.</p>
+    <div className="phaser-body">
+      {named && <div className="choice" role="group" aria-label="Where the animations come from">
+        <button type="button" aria-pressed={useJson.value} onClick={() => { useJson.value = true; }}>Load the JSON file</button>
+        <button type="button" aria-pressed={!useJson.value} onClick={() => { useJson.value = false; }}>All in code</button>
+      </div>}
+      <p className="hint">{!named ? 'Loads this sheet in Phaser 3 or 4, with the frames and speed set in the preview.'
+        : useJson.value ? `Put ${infoName(editor.fileName.value)} next to the image. Phaser creates every animation in it.`
+          : 'Creates every animation without the JSON file. Copy it again after you change one.'}</p>
       <pre tabIndex={0}>{code}</pre>
+      {named && <p className="hint">All sprites in a game share one list of animation names. If two sprites both have a “walk”, call them “hero-walk” and “slime-walk”.</p>}
       <div className="footer"><button type="button" className="primary" onClick={copy}>Copy code</button></div>
     </div>
   );

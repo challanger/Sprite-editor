@@ -1,17 +1,29 @@
-import type { LoopMode } from './animation';
+import type { NamedAnimation, Playback } from './animation';
+import { infoName } from './animationFile';
 import type { Grid } from './grid';
 
 export function textureKey(fileName: string): string {
   return fileName.replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'sprite';
 }
 
-/** The code that loads this sheet in Phaser 3 and plays the frames chosen in the preview. */
-export function phaserCode(fileName: string, g: Grid, frames: number[], fps: number, mode: LoopMode): string {
-  const key = JSON.stringify(textureKey(fileName)).replace(/^"|"$/g, "'");
-  const file = `'${fileName.replace(/[\\']/g, '\\$&')}'`;
-  if (g.count === 1) return `// preload()\nthis.load.image(${key}, ${file});\n\n// create()\nthis.add.image(x, y, ${key});`;
+const quote = (s: string) => `'${s.replace(/[\\']/g, '\\$&').replace(/[\n\r\u2028\u2029]/g, ' ')}'`;
+
+/**
+ * The code that loads this sheet in Phaser and creates its animations. With `useJson` it loads the JSON file
+ * saved beside the image; otherwise every animation is written out. Without named ones it uses `preview`.
+ */
+export function phaserCode(fileName: string, g: Grid, animations: NamedAnimation[], preview: Playback, useJson: boolean): string {
+  const texture = quote(textureKey(fileName));
+  const file = quote(fileName);
+  if (g.count === 1) return `// preload()\nthis.load.image(${texture}, ${file});\n\n// create()\nthis.add.image(x, y, ${texture});`;
   const gaps = (g.margin ? `, margin: ${g.margin}` : '') + (g.spacing ? `, spacing: ${g.spacing}` : '');
-  const load = `// preload()\nthis.load.spritesheet(${key}, ${file}, {\n  frameWidth: ${g.frameWidth}, frameHeight: ${g.frameHeight}${gaps}\n});`;
-  if (!frames.length) return load;
-  return `${load}\n\n// create()\nthis.anims.create({\n  key: ${key},\n  frames: this.anims.generateFrameNumbers(${key}, { frames: [${frames.join(', ')}] }),\n  frameRate: ${fps},\n  repeat: -1${mode === 'pingpong' ? ',\n  yoyo: true' : ''}\n});`;
+  const load = `// preload()\nthis.load.spritesheet(${texture}, ${file}, {\n  frameWidth: ${g.frameWidth}, frameHeight: ${g.frameHeight}${gaps}\n});`;
+  const named = animations.filter((a) => a.frames.length);
+  const list = named.length ? named : preview.frames.length ? [{ ...preview, name: textureKey(fileName) }] : [];
+  if (!list.length) return load;
+  const play = `this.add.sprite(x, y, ${texture}).play(${quote(list[0].name)});`;
+  if (named.length && useJson) return `${load}\nthis.load.animation(${quote(`${textureKey(fileName)}-animations`)}, ${quote(infoName(fileName))});\n\n// create()\n${play}`;
+  const create = list.map(({ name, frames, fps, loop }) =>
+    `this.anims.create({\n  key: ${quote(name)},\n  frames: this.anims.generateFrameNumbers(${texture}, { frames: [${frames.join(', ')}] }),\n  frameRate: ${fps},\n  repeat: ${loop === 'once' ? 0 : -1}${loop === 'pingpong' ? ',\n  yoyo: true' : ''}\n});`);
+  return `${load}\n\n// create()\n${create.join('\n')}\n${play}`;
 }

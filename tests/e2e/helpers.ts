@@ -14,10 +14,13 @@ export function makePng(width: number, height: number, at: (x: number, y: number
 export const strip = (size: number, frames: number) => makePng(size * frames, size, (x, y) =>
   Math.hypot((x % size) + 0.5 - size / 2, y + 0.5 - size / 2) < size * 0.4 ? [220, 40, 40, 255] : null);
 
-export async function openPng(page: Page, name: string, buffer: Buffer): Promise<void> {
+export async function openPng(page: Page, name: string, buffer: Buffer, json?: Buffer): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Open image' }).click();
-  await (await chooser).setFiles({ name, mimeType: 'image/png', buffer });
+  await (await chooser).setFiles([
+    { name, mimeType: 'image/png', buffer },
+    ...(json ? [{ name: name.replace('.png', '.json'), mimeType: 'application/json', buffer: json }] : []),
+  ]);
 }
 
 /** Starts a blank sprite through the menu. */
@@ -63,7 +66,7 @@ export async function setHex(page: Page, hex: string): Promise<void> {
 
 export async function save(page: Page): Promise<{ name: string; width: number; height: number; at: (x: number, y: number) => string }> {
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save as PNG' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const file = await download;
   const png = PNG.sync.read(await readFile(await file.path()));
   return {

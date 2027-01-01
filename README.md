@@ -12,7 +12,9 @@ A web-based pixel editor for Phaser sprite sheets. It is made for a phone first 
 - Colour wheel, brightness, opacity and hex. Favourite and recent colours are remembered in the browser.
 - Pinch or scroll to zoom, two fingers to pan, and a magnifier that shows the pixel under your finger.
 - Undo and redo, mirror drawing, previous frame shown through, and frame actions: add, duplicate, move, flip, shift, clear, delete.
-- Preview any frames in a loop, in the order you pick them, and copy the matching Phaser 3 code.
+- Preview any frames, in the order you pick them, and save the pick as a named animation with its own speed and loop style. Names follow their frames when you add, move or delete some.
+- Named animations are saved as a JSON file beside the PNG, in the format Phaser's `this.load.animation()` reads. Open both files together to get everything back. Checked with Phaser 3.90 and 4.3.
+- Copy the matching Phaser code.
 - Unsaved work is kept in the browser if the tab closes.
 
 ## Run it

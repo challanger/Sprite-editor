@@ -1,7 +1,8 @@
+import type { NamedAnimation } from '../core/animation';
 import type { Grid } from '../core/grid';
 import type { Raster } from '../core/raster';
 
-export interface Draft { sheet: Raster; grid: Grid; fileName: string; unsaved: boolean }
+export interface Draft { sheet: Raster; grid: Grid; fileName: string; unsaved: boolean; animations?: NamedAnimation[] }
 
 function store<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {

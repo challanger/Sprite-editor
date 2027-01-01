@@ -1,8 +1,9 @@
 import { signal } from '@preact/signals-core';
+import { infoName } from '../core/animationFile';
 import type { Raster } from '../core/raster';
 import { decodeImage, encodePng, toCanvas } from '../storage/images';
 import { LocalFiles } from '../storage/localFiles';
-import type { SpriteSource } from '../storage/source';
+import type { SpriteFile, SpriteSource } from '../storage/source';
 import { Editor } from '../state/editor';
 import { drawText } from './fonts';
 
@@ -28,27 +29,44 @@ export function say(text: string): void {
 }
 const report = (e: unknown) => say(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
 
-export async function openBlob(name: string, blob: Blob): Promise<void> {
+const isJson = (f: SpriteFile) => /\.json$/i.test(f.name) || f.blob.type === 'application/json';
+
+/** Opens an image, alone or with its JSON file. A JSON file by itself goes onto the sheet that is open. */
+export async function openFiles(files: SpriteFile[]): Promise<void> {
+  const image = files.find((f) => !isJson(f));
+  const jsons = files.filter(isJson);
+  // With several JSON files picked, only the one named after the image belongs to it.
+  const json = (image && jsons.find((f) => f.name === infoName(image.name))) ?? (jsons.length === 1 ? jsons[0] : undefined);
   try {
-    editor.propose(name, await decodeImage(blob));
-    panel.value = null;
+    if (image) {
+      editor.propose(image.name, await decodeImage(image.blob), await json?.blob.text());
+      panel.value = null;
+    } else if (json) {
+      const n = editor.importAnimations(await json.blob.text());
+      panel.value = wide.value ? null : 'preview';
+      say(`Added ${n} ${n === 1 ? 'animation' : 'animations'} from ${json.name}`);
+    }
   } catch (e) { report(e); }
 }
 
-export async function openFile(): Promise<void> {
-  const file = await source.open();
-  if (file) await openBlob(file.name, file.blob);
-}
+export const openFile = async (): Promise<void> => openFiles(await source.open());
 
-export async function saveFile(): Promise<void> {
+/** Saves the PNG and, if the sheet has named animations, the JSON file beside it. */
+export async function saveFile(what: 'all' | 'json' = 'all'): Promise<void> {
   try {
     const name = `${editor.fileName.value.replace(/\.[^.]*$/, '') || 'sprite'}.png`;
     const rev = editor.rev.value;
-    const saved = await source.save({ name, blob: await encodePng(editor.doc.sheet), size: editor.grid });
-    if (!saved) return;
-    editor.fileName.value = name;
-    if (editor.rev.value === rev) editor.unsaved.value = false;
-    say(`Saved ${name}`);
+    editor.fileName.value = name; // the JSON file refers to the image by name
+    const files: SpriteFile[] = [];
+    if (what === 'all') files.push({ name, blob: await encodePng(editor.doc.sheet) });
+    if (editor.doc.animations.length) files.push({ name: infoName(name), blob: new Blob([editor.infoText()], { type: 'application/json' }) });
+    const saved = await source.save(files);
+    if (!saved.length) return;
+    if (what === 'all' && saved.length === files.length) {
+      editor.rememberFile();
+      if (editor.rev.value === rev) editor.unsaved.value = false;
+    }
+    say(`Saved ${saved.join(' and ')}`);
   } catch (e) { report(e); }
 }
 

@@ -404,3 +404,114 @@ describe('colour swap', () => {
     expect(frame(e)[1]).toBe('?????r?');
   });
 });
+
+describe('named animations', () => {
+  /** Six 1×1 frames, with walk on frames 1, 2, 3 and idle on 0. */
+  function ready(store: KeyValue = memory()) {
+    const e = new Editor(store);
+    e.load(picture('rbrbrb'), { frameWidth: 1, frameHeight: 1, margin: 0, spacing: 0, count: 6 }, 'hero.png');
+    e.setPlayback({ frames: [1, 2, 3], fps: 12, loop: 'pingpong' });
+    expect(e.nameAnimation(' walk ')).toBeNull();
+    e.playAnimation(null);
+    e.setPlayback({ frames: [0], fps: 2, loop: 'loop' });
+    e.nameAnimation('idle');
+    return e;
+  }
+  const list = (e: Editor) => e.doc.animations.map((a) => [a.name, ...a.frames]);
+  const id = (e: Editor, name: string) => e.doc.animations.find((a) => a.name === name)!.id;
+
+  test('each keeps its own frames, speed and loop, and the controls edit the chosen one', () => {
+    const e = ready();
+    e.playAnimation(id(e, 'walk'));
+    expect([e.playing.value, e.fps.value, e.loop.value]).toEqual([[1, 2, 3], 12, 'pingpong']);
+    e.togglePlaying(4);
+    e.setPlayback({ loop: 'once' });
+    expect(e.doc.animations).toMatchObject([{ name: 'walk', frames: [1, 2, 3, 4], fps: 12, loop: 'once' }, { name: 'idle', frames: [0], fps: 2, loop: 'loop' }]);
+    e.playAnimation(null);
+    e.togglePlaying(0); // a free pick changes no animation
+    expect(list(e)).toEqual([['walk', 1, 2, 3, 4], ['idle', 0]]);
+  });
+
+  test('refuses names that are blank or taken, and groups with no frames', () => {
+    const e = ready();
+    e.playAnimation(null);
+    expect(e.nameAnimation('  ')).toMatch(/Type a name/);
+    expect(e.nameAnimation('walk')).toMatch(/already/);
+    expect(e.renameAnimation(id(e, 'idle'), 'walk')).toMatch(/already/);
+    expect(e.renameAnimation(id(e, 'idle'), 'rest')).toBeNull();
+    e.setPlayback({ frames: [] });
+    expect(e.nameAnimation('jump')).toMatch(/at least one frame/);
+    expect(list(e).map(([n]) => n)).toEqual(['walk', 'rest']);
+  });
+
+  test('follow their pictures when frames are added, moved and deleted', () => {
+    const e = ready();
+    e.playAnimation(id(e, 'walk'));
+    e.select(0);
+    e.addFrame(false);
+    expect(list(e)).toEqual([['walk', 2, 3, 4], ['idle', 0]]);
+    expect(e.playing.value).toEqual([2, 3, 4]);
+    e.select(2);
+    e.moveFrame(-1);
+    expect(list(e)[0]).toEqual(['walk', 1, 3, 4]);
+    e.select(3);
+    e.deleteFrame();
+    expect(list(e)[0]).toEqual(['walk', 1, 3]);
+    for (let i = 0; i < 3; i++) e.undo();
+    expect(list(e)[0]).toEqual(['walk', 1, 2, 3]);
+    expect(e.playing.value).toEqual([1, 2, 3]);
+  });
+
+  test('undo takes back a deletion, and a drag of the speed slider is one step', () => {
+    const e = ready();
+    e.setPlayback({ fps: 3 });
+    e.setPlayback({ fps: 4 });
+    e.undo();
+    expect(e.fps.value).toBe(2);
+    e.deleteAnimation(id(e, 'idle'));
+    expect(e.activeAnimation.value).toBeNull();
+    e.undo();
+    expect(list(e)).toHaveLength(2);
+  });
+
+  test('come back when a saved file is opened again, but not for a different image', () => {
+    const store = memory();
+    const e = ready(store);
+    e.rememberFile();
+    const again = new Editor(store);
+    again.propose('hero.png', picture('rbrbrb'));
+    expect(again.pending.value).toMatchObject({ info: { from: 'memory' }, guesses: [{ grid: { frameWidth: 1, count: 6 } }, {}] });
+    again.approve({ frameWidth: 1, frameHeight: 1, margin: 0, spacing: 0 });
+    expect(list(again)).toEqual([['walk', 1, 2, 3], ['idle', 0]]);
+    expect(again.unsaved.value).toBe(false);
+    again.propose('hero.png', picture('rb'));
+    expect(again.pending.value?.info).toBeNull();
+    again.propose('constructor', picture('rb')); // not a name from the store
+    expect(again.pending.value?.info).toBeNull();
+  });
+
+  test('a JSON file opens with its image or onto the open sheet, if the frames match', () => {
+    const text = ready().infoText();
+    const e = new Editor(memory());
+    e.propose('other.png', picture('rbrbrb'), text);
+    expect(e.keepsAnimations({ frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0 })).toBe(false);
+    e.approve({ frameWidth: 2, frameHeight: 1, margin: 0, spacing: 0 });
+    expect(list(e)).toEqual([]);
+    expect(() => e.importAnimations(text)).toThrow(/other frames/);
+    e.reviewFrames();
+    e.approve({ frameWidth: 1, frameHeight: 1, margin: 0, spacing: 0 });
+    expect(e.importAnimations(text)).toBe(2);
+    expect(e.activeAnimation.value?.name).toBe('walk');
+    e.undo();
+    expect(list(e)).toEqual([]);
+  });
+
+  test('changing the frame size removes them, and undo brings them back', () => {
+    const e = ready();
+    e.reviewFrames();
+    e.approve({ frameWidth: 3, frameHeight: 1, margin: 0, spacing: 0 });
+    expect(list(e)).toEqual([]);
+    e.undo();
+    expect(list(e)).toHaveLength(2);
+  });
+});

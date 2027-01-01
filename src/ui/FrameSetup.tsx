@@ -1,6 +1,7 @@
 import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
+import { describe as describeAnimations } from '../core/animationFile';
 import { checkSize, frameOrigin, gridFor, layout, leftover, type FrameSize } from '../core/grid';
 import type { Pending } from '../state/editor';
 import { toCanvas } from '../storage/images';
@@ -50,6 +51,7 @@ export function FrameSetup({ pending }: { pending: Pending }) {
     }
   }, [size.value, sheet, error]);
 
+  const keeps = !error && editor.keepsAnimations(size.value);
   const same = (g: FrameSize) => FIELDS.every(([k]) => g[k] === size.value[k]);
   return (
     <Dialog title={isNew ? 'Check the frames' : 'Frame size'} onClose={() => { editor.pending.value = null; }} className="setup">
@@ -82,6 +84,10 @@ export function FrameSetup({ pending }: { pending: Pending }) {
           </label>
         ))}
       </div>
+      {pending.info && (keeps
+        ? <p className="found">Animations {pending.info.from === 'file' ? 'in the JSON file' : 'remembered from your last save'}: {describeAnimations(pending.info.animations)}.</p>
+        : <p className="warn">The saved animations were made for other frames, so they are left out at this size.</p>)}
+      {!isNew && !keeps && editor.doc.animations.length > 0 && <p className="warn">This changes the frame numbers, so it removes your named animations. Undo brings them back.</p>}
       {isNew && editor.unsaved.value && <p className="warn">Your changes to {editor.fileName.value} are not saved. Opening this image replaces them.</p>}
       <div className="footer">
         <button type="button" onClick={() => { editor.pending.value = null; }}>Cancel</button>

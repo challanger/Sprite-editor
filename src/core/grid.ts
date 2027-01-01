@@ -29,6 +29,12 @@ export function checkSize(width: number, height: number, g: FrameSize): string |
   return null;
 }
 
+/** Whether frame numbers mean the same pictures under both sizes, near enough to keep animations. */
+export function sameNumbering(width: number, height: number, a: FrameSize, b: FrameSize): boolean {
+  const [x, y] = [layout(width, height, a), layout(width, height, b)];
+  return x.columns === y.columns && x.rows === y.rows;
+}
+
 /** Pixels at the right and bottom that no frame covers. A trailing margin does not count. */
 export function leftover(width: number, height: number, g: FrameSize): { x: number; y: number } {
   const { columns, rows } = layout(width, height, g);

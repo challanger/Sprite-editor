@@ -1,13 +1,14 @@
+import type { NamedAnimation } from './animation';
 import type { Grid } from './grid';
 import { paste, type Raster } from './raster';
 import type { Selection } from './selection';
 import type { TextItem } from './textLayer';
 
 /** `texts` are the ones that can still be edited. They last for the session and are never saved. */
-export interface Doc { sheet: Raster; grid: Grid; texts: TextItem[]; selection: Selection | null }
+export interface Doc { sheet: Raster; grid: Grid; texts: TextItem[]; selection: Selection | null; animations: NamedAnimation[] }
 interface Change<T> { before: T; after: T }
 export type Entry =
-  | { kind: 'patch'; frame: number; x: number; y: number; before: Raster; after: Raster; texts: Change<TextItem[]>; selection: Change<Selection | null>; merge?: string }
+  | { kind: 'patch'; frame: number; x: number; y: number; before: Raster; after: Raster; texts: Change<TextItem[]>; selection: Change<Selection | null>; animations: Change<NamedAnimation[]>; merge?: string }
   | { kind: 'state'; frame: number; before: Doc; after: Doc };
 
 const sizeOf = (e: Entry) =>
@@ -26,7 +27,8 @@ export class History {
   push(e: Entry): void {
     const top = this.past.at(-1);
     if (e.kind === 'patch' && e.merge && top?.kind === 'patch' && top.merge === e.merge && !this.future.length)
-      e = { ...e, before: top.before, texts: { ...e.texts, before: top.texts.before }, selection: { ...e.selection, before: top.selection.before } };
+      e = { ...e, before: top.before, texts: { ...e.texts, before: top.texts.before }, selection: { ...e.selection, before: top.selection.before },
+        animations: { ...e.animations, before: top.animations.before } };
     else this.past.push(e);
     this.past[this.past.length - 1] = e;
     this.future = [];
@@ -58,5 +60,5 @@ function apply(doc: Doc, e: Entry, side: 'before' | 'after'): Doc {
     return { ...e[side], sheet: { ...sheet, data: sheet.data.slice() } };
   }
   paste(doc.sheet, e[side], e.x, e.y);
-  return { ...doc, texts: e.texts[side], selection: e.selection[side] };
+  return { ...doc, texts: e.texts[side], selection: e.selection[side], animations: e.animations[side] };
 }

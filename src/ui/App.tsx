@@ -3,7 +3,7 @@ import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
 import { flipHorizontal, flipVertical, rotate } from '../core/raster';
 import type { Tool } from '../state/editor';
-import { editor, notice, openBlob, openFile, panel, saveFile, wide } from './app-state';
+import { editor, notice, openFile, openFiles, panel, saveFile, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
 import { allowedSize, fonts, sizesOf } from './fonts';
 import { FrameStrip, PreviewPanel } from './Frames';
@@ -27,7 +27,7 @@ function TopBar() {
       <button type="button" className="icon" aria-label="Undo" disabled={!editor.canUndo.value} onClick={() => editor.undo()}><Icon name="undo" /></button>
       <button type="button" className="icon" aria-label="Redo" disabled={!editor.canRedo.value} onClick={() => editor.redo()}><Icon name="redo" /></button>
       {!wide.value && <button type="button" className="icon" aria-label="Preview animation" onClick={() => { panel.value = 'preview'; }}><Icon name="play" /></button>}
-      <button type="button" className="icon main" aria-label="Save as PNG" onClick={() => void saveFile()}><Icon name="save" /></button>
+      <button type="button" className="icon main" aria-label="Save" onClick={() => void saveFile()}><Icon name="save" /></button>
     </header>
   );
 }
@@ -195,8 +195,7 @@ export function App() {
     const over = (e: DragEvent) => e.preventDefault();
     const drop = (e: DragEvent) => {
       e.preventDefault();
-      const file = e.dataTransfer?.files[0];
-      if (file) void openBlob(file.name, file);
+      void openFiles([...(e.dataTransfer?.files ?? [])].map((file) => ({ name: file.name, blob: file })));
     };
     window.addEventListener('dragover', over);
     window.addEventListener('drop', drop);
