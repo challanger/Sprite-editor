@@ -13,7 +13,7 @@ try { storage = window.localStorage; } catch { storage = { getItem: () => null, 
 export const editor = new Editor(storage, drawText);
 export const source: SpriteSource = new LocalFiles();
 
-export type Panel = 'menu' | 'new' | 'new-tiles' | 'tiles' | 'color' | 'preview' | 'frame' | 'phaser' | 'swap' | 'github-open' | 'github-save';
+export type Panel = 'menu' | 'new' | 'new-tiles' | 'tiles' | 'board' | 'color' | 'preview' | 'frame' | 'phaser' | 'swap' | 'github-open' | 'github-save';
 export const panel = signal<Panel | null>(null);
 export const notice = signal('');
 

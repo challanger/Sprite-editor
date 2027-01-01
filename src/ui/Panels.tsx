@@ -5,6 +5,7 @@ import { phaserCode, phaserTilesCode } from '../core/phaser';
 import { maxCount } from '../core/grid';
 import { phaserAgrees } from '../core/tiles';
 import { editor, openFile, panel, saveFile, say } from './app-state';
+import { BoardPanel } from './Board';
 import { ColorPanel } from './Color';
 import { Dialog } from './Dialog';
 import { FramePanel, PreviewPanel } from './Frames';
@@ -25,6 +26,7 @@ function Menu() {
       <button type="button" onClick={() => { panel.value = 'github-open'; }}>Open from GitHub</button>
       <button type="button" onClick={() => { panel.value = 'new'; }}>New sprite</button>
       <button type="button" onClick={() => { panel.value = 'new-tiles'; }}>New tile set</button>
+      {editor.tiles.value && <button type="button" onClick={() => { panel.value = 'board'; }}>Try tiles together</button>}
       <button type="button" onClick={() => { panel.value = 'swap'; }}>Swap a colour</button>
       <button type="button" onClick={() => { close(); void saveFile(); }}>{named ? 'Save PNG and animations' : 'Save as PNG'}</button>
       <button type="button" onClick={() => { panel.value = 'github-save'; }}>Save to GitHub</button>
@@ -147,7 +149,7 @@ function Phaser() {
 }
 
 const PANELS = {
-  menu: ['Sprite', Menu], new: ['New sprite', NewSprite], 'new-tiles': ['New tile set', NewTiles], tiles: ['Choose a tile', () => <TilePicker onPick={close} />], color: ['Colour', ColorPanel],
+  menu: ['Sprite', Menu], new: ['New sprite', NewSprite], 'new-tiles': ['New tile set', NewTiles], board: ['Try tiles together', BoardPanel], tiles: ['Choose a tile', () => <TilePicker onPick={close} />], color: ['Colour', ColorPanel],
   preview: ['Preview', PreviewPanel], frame: ['Frame', FramePanel], phaser: ['Phaser code', PhaserPanel], swap: ['Swap a colour', SwapPanel],
   'github-open': ['Open from GitHub', OpenFromGitHub], 'github-save': ['Save to GitHub', SaveToGitHub],
 } as const;

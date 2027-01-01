@@ -1,6 +1,7 @@
 import { batch, computed, signal } from '@preact/signals-core';
 import { checkName, type LoopMode, type NamedAnimation, type Playback } from '../core/animation';
 import { fitsSheet, infoName, readInfo, writeInfo, type SheetInfo } from '../core/animationFile';
+import { emptyBoard, type Board } from '../core/board';
 import { hsvToRgb, parseHex, rgbToHsv, sameColor, toHex, TRANSPARENT, type Color, type Hsv } from '../core/color';
 import { guessFrames, type Guess } from '../core/detect';
 import { boxFrom, drawEllipse, drawRect, floodFill, linePoints, mirrored, replaceColor, stamp, swapColor, type Mirror, type Point } from '../core/draw';
@@ -41,6 +42,8 @@ export class Editor {
   readonly frame = signal(0);
   /** In a tile set, how many tiles are open as one picture. `frame` is the top left one. Always one tile for a sprite. */
   readonly block = signal<Block>(ONE);
+  /** Tiles laid out to see how they look together. Kept with the draft, but not part of the picture or its undo steps. */
+  readonly board = signal<Board>(emptyBoard());
   readonly pending = signal<Pending | null>(null);
 
   /** True for a tile set, where every tile keeps its number because maps refer to it. */
@@ -221,6 +224,7 @@ export class Editor {
       if (o && keep && Object.hasOwn(o.known, joinPath(o.folder, infoName(p.fileName)))) this.origin.value = { ...o, info: this.infoText() };
     }
     else {
+      if (!sameNumbering(p.sheet.width, p.sheet.height, size, this.doc.grid)) this.board.value = emptyBoard(); // its tiles have other numbers now
       this.replaceDoc({ sheet: this.doc.sheet, grid, texts: [], selection: null, animations: keep ? this.doc.animations : [], tiles }, 0); // text positions belong to the old frames
       this.playAnimation(null);
     }
@@ -239,6 +243,7 @@ export class Editor {
       this.origin.value = origin;
       this.frame.value = 0;
       this.block.value = ONE;
+      this.board.value = emptyBoard();
       this.rev.value++;
       this.playAnimation(this.doc.animations[0]?.id ?? null);
     });
@@ -716,10 +721,11 @@ export class Editor {
   }
 
   /** Opens every tile between two corners as one picture, so that a tree or a house can be drawn in one go. */
-  selectBlock(a: number, b: number): void {
+  selectBlock(a: number, b: number): void { this.open(span(a, b, this.columns)); }
+
+  open({ frame, block }: Required<View>): void {
     if (!this.doc.tiles) return;
     this.cancelStroke();
-    const { frame, block } = span(a, b, this.columns);
     batch(() => {
       this.frame.value = frame;
       this.block.value = block;

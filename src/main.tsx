@@ -13,6 +13,7 @@ const root = createRoot(document.getElementById('app')!);
 async function start(): Promise<void> {
   const [draft] = await Promise.all([loadDraft().catch(() => undefined), loadFonts()]);
   if (draft) editor.load(draft.sheet, draft.grid, draft.fileName, draft.unsaved, draft.animations, draft.origin, draft.tiles);
+  if (draft?.board) editor.board.value = draft.board;
   root.render(<StrictMode><CrashGuard><App /></CrashGuard></StrictMode>);
 
   let timer = 0;
@@ -21,14 +22,14 @@ async function start(): Promise<void> {
     clearTimeout(timer);
     timer = 0;
     const { sheet, grid, animations, tiles } = editor.doc;
-    saveDraft({ sheet, grid, fileName: editor.fileName.value, unsaved: editor.unsaved.value, animations, origin: editor.origin.value, tiles }).catch(() => {});
+    saveDraft({ sheet, grid, fileName: editor.fileName.value, unsaved: editor.unsaved.value, animations, origin: editor.origin.value, tiles, board: editor.board.value }).catch(() => {});
     // Without this the browser may throw the draft away when the device runs low on space.
     if (!askedToKeep && editor.unsaved.value) void navigator.storage?.persist?.().catch(() => false);
     askedToKeep ||= editor.unsaved.value;
   };
   let first = true;
   effect(() => {
-    void [editor.rev.value, editor.fileName.value, editor.unsaved.value, editor.origin.value];
+    void [editor.rev.value, editor.fileName.value, editor.unsaved.value, editor.origin.value, editor.board.value];
     if (first) { first = false; return; }
     clearTimeout(timer);
     timer = window.setTimeout(save, 400);
