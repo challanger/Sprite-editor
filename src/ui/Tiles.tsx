@@ -1,7 +1,8 @@
 import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { frameOrigin, layout } from '../core/grid';
+import { span, type View } from '../core/tiles';
 import { toCanvas } from '../storage/images';
 import { editor, panel, say, sheetCanvas } from './app-state';
 import { Icon } from './icons';
@@ -13,11 +14,12 @@ export function addRow(): void {
   if (problem) say(problem);
 }
 
-/** What is open: "Tile 5", or "2 × 2 tiles". */
-export function openName(): string {
-  const { across, down } = editor.block.value;
-  return across * down === 1 ? `Tile ${editor.frame.value}` : `${across} × ${down} tiles`;
+/** "Tile 5", or "2 × 2 tiles". */
+export function nameOf({ frame, block: { across, down } }: Required<View>): string {
+  return across * down === 1 ? `Tile ${frame}` : `${across} × ${down} tiles`;
 }
+export const openName = () => nameOf(editor.view);
+export const columnsNow = () => layout(editor.doc.sheet.width, editor.doc.sheet.height, editor.grid).columns;
 
 /** A small picture of the open tile or block. */
 export function OpenTiles() {
@@ -28,14 +30,10 @@ export function OpenTiles() {
   return <canvas ref={ref} className="checker" />;
 }
 
-function whereOpen(): string {
-  const { across, down } = editor.block.value;
-  return across * down === 1 ? place(editor.frame.value) : `From tile ${editor.frame.value}`;
-}
-
-function place(n: number): string {
-  const { columns } = layout(editor.doc.sheet.width, editor.doc.sheet.height, editor.grid);
-  return `Row ${Math.floor(n / columns) + 1}, column ${(n % columns) + 1}`;
+function placeOf({ frame, block: { across, down } }: Required<View>): string {
+  if (across * down > 1) return `From tile ${frame}`;
+  const columns = columnsNow();
+  return `Row ${Math.floor(frame / columns) + 1}, column ${(frame % columns) + 1}`;
 }
 
 /** Takes the place of the frame strip, which would be far too long for a tile set. */
@@ -43,10 +41,11 @@ export function TileBar() {
   useSignals();
   void editor.rev.value;
   const name = openName();
+  const where = placeOf(editor.view);
   return (
     <div className="frames">
-      <button type="button" className="tile-now" aria-label={`Choose tiles. Open now: ${name}, ${whereOpen()}`} onClick={() => { panel.value = 'tiles'; }}>
-        <OpenTiles /><span><strong>{name}</strong><small>{whereOpen()}</small></span>
+      <button type="button" className="tile-now" aria-label={`Choose tiles. Open now: ${name}, ${where}`} onClick={() => { panel.value = 'tiles'; }}>
+        <OpenTiles /><span><strong>{name}</strong><small>{where}</small></span>
       </button>
       <button type="button" aria-label="Repeat the picture around itself" aria-pressed={editor.repeat.value} onClick={() => { editor.repeat.value = !editor.repeat.value; }}>Repeat</button>
       <button type="button" className="icon" aria-label="Tile actions" onClick={() => { panel.value = 'frame'; }}><Icon name="more" /></button>
@@ -54,12 +53,22 @@ export function TileBar() {
   );
 }
 
-/** The whole sheet, where a tap on a tile opens it. For a block, two taps mark opposite corners. */
+/** Opens tiles for drawing. */
 export function TilePicker({ onPick }: { onPick?: () => void }) {
   useSignals();
+  return (
+    <TileSheet view={{ frame: editor.frame.value, block: editor.block.value }} choose={(v) => editor.open(v)} onPick={onPick}>
+      <button type="button" onClick={addRow}>Add a row</button>
+    </TileSheet>
+  );
+}
+
+interface SheetProps { view: Required<View>; choose: (v: Required<View>) => void; onPick?: () => void; children: ReactNode }
+/** The whole sheet, where a tap chooses a tile. For a block, two taps mark opposite corners. */
+export function TileSheet({ view, choose, onPick, children }: SheetProps) {
+  useSignals();
   const rev = editor.rev.value;
-  const now = editor.frame.value;
-  const { across: wide, down: tall } = editor.block.value;
+  const { frame: now, block: { across: wide, down: tall } } = view;
   const { grid, doc: { sheet } } = editor;
   const { width, height } = sheet;
   const { columns, rows } = layout(width, height, grid);
@@ -103,12 +112,12 @@ export function TilePicker({ onPick }: { onPick?: () => void }) {
       const at = e.currentTarget.getBoundingClientRect();
       const along = (px: number, pitch: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor((px / s - grid.margin) / pitch)));
       const tile = along(e.clientY - at.top, down, rows) * columns + along(e.clientX - at.left, across, columns);
-      if (e.shiftKey) editor.selectBlock(now, tile);
+      if (e.shiftKey) choose(span(now, tile, columns));
       else if (several.value && first.value !== null) {
-        editor.selectBlock(first.value, tile);
+        choose(span(first.value, tile, columns));
         first.value = null;
       } else {
-        editor.select(tile);
+        choose(span(tile, tile, columns));
         if (several.value) {
           first.value = tile;
           return;
@@ -127,17 +136,17 @@ export function TilePicker({ onPick }: { onPick?: () => void }) {
       // Grows or shrinks the block at its bottom right corner.
       const w = Math.max(1, Math.min(columns - (now % columns), wide + dx));
       const h = Math.max(1, Math.min(rows - Math.floor(now / columns), tall + dy));
-      editor.selectBlock(now, now + (h - 1) * columns + w - 1);
+      choose({ frame: now, block: { across: w, down: h } });
     } else {
       const to = now + dx + dy * columns;
-      if (to >= 0 && to < grid.count) editor.select(to);
+      if (to >= 0 && to < grid.count) choose(span(to, to, columns));
     }
   };
   const line = 'rgb(20 20 26 / .45) 1px, transparent 1px';
   return (
     <div className="tile-picker">
       <div className="heading">
-        <p role="status">{openName()}<small>{!several.value ? whereOpen() : first.value === null ? 'Tap the first corner' : 'Now tap the opposite corner'}</small></p>
+        <p role="status">{nameOf(view)}<small>{!several.value ? placeOf(view) : first.value === null ? 'Tap the first corner' : 'Now tap the opposite corner'}</small></p>
         <span>
           <button type="button" className="icon" aria-label="Smaller tiles" onClick={() => zoom(1 / 1.5)}><Icon name="minus" /></button>
           <button type="button" className="icon" aria-label="Larger tiles" onClick={() => zoom(1.5)}><Icon name="plus" /></button>
@@ -145,7 +154,7 @@ export function TilePicker({ onPick }: { onPick?: () => void }) {
         </span>
       </div>
       <div className="tile-sheet" ref={box}>
-        <button type="button" className="checker" aria-label={`Tile sheet, ${columns} across and ${rows} down. Open now: ${openName()}. The arrow keys choose another tile, and with Shift they open several.`}
+        <button type="button" className="checker" aria-label={`Tile sheet, ${columns} across and ${rows} down. Chosen now: ${nameOf(view)}. The arrow keys choose another tile, and with Shift they choose several.`}
           style={{ width: width * s, height: height * s }} onClick={click} onKeyDown={key}>
           <canvas ref={canvas} style={{ imageRendering: s < 1 ? 'auto' : 'pixelated' }} />
           {across * s >= 12 && <i style={{
@@ -157,7 +166,7 @@ export function TilePicker({ onPick }: { onPick?: () => void }) {
       </div>
       <div className="choice">
         <button type="button" aria-pressed={several.value} onClick={() => { several.value = !several.value; first.value = null; }}>Several tiles</button>
-        <button type="button" onClick={addRow}>Add a row</button>
+        {children}
       </div>
     </div>
   );

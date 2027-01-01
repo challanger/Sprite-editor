@@ -32,6 +32,7 @@ function TopBar() {
       <button type="button" className="icon" aria-label="Undo" disabled={!editor.canUndo.value} onClick={() => editor.undo()}><Icon name="undo" /></button>
       <button type="button" className="icon" aria-label="Redo" disabled={!editor.canRedo.value} onClick={() => editor.redo()}><Icon name="redo" /></button>
       {!wide.value && !editor.tiles.value && <button type="button" className="icon" aria-label="Preview animation" onClick={() => { panel.value = 'preview'; }}><Icon name="play" /></button>}
+      {editor.tiles.value && <button type="button" className="icon" aria-label="Try tiles together" title="Try tiles together" onClick={() => { panel.value = 'board'; }}><Icon name="layers" /></button>}
       <button type="button" className="icon main" aria-label="Save" onClick={() => saveSprite()}><Icon name="save" /></button>
     </header>
   );

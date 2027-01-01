@@ -49,6 +49,8 @@ A map stores each tile as a number, counted row by row from the top left. An exi
 
 "Several tiles" in the tile picker opens a block: tap two opposite corners. With a mouse, hold Shift and click the other corner. The block is drawn as one picture, and each part is saved in its own tile.
 
+"Try tiles together" opens a scratch board. Lay tiles as a background, put any number of others on top, and see how they look. The board shows the tiles as they are now and is kept in the browser with your draft. It changes neither the tile set nor your maps.
+
 Phaser has two needs of its own. The map must be exported as JSON with its tile sets embedded, and a tile set with a margin needs it on all four sides. The editor warns about a missing margin.
 
 ## GitHub
