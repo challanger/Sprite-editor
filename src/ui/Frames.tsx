@@ -4,9 +4,10 @@ import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
 import { frameAt, MAX_FPS, untilNextFrame } from '../core/animation';
 import { frameOrigin } from '../core/grid';
+import { sameView } from '../core/tiles';
 import { createRaster, flipHorizontal, flipVertical, nudge } from '../core/raster';
-import { cell, editor, panel, sheetCanvas, wide } from './app-state';
-import { addRow } from './Tiles';
+import { editor, panel, sheetCanvas, wide } from './app-state';
+import { addRow, OpenTiles } from './Tiles';
 import { Icon } from './icons';
 
 function paint(canvas: HTMLCanvasElement, frame: number | null): void {
@@ -56,13 +57,13 @@ export function FrameStrip() {
 export function FramePanel() {
   useSignals();
   void editor.rev.value;
-  const { count, frameWidth, frameHeight } = editor.grid;
+  const { count } = editor.grid;
   const at = editor.frame.value;
   const tiles = editor.tiles.value;
   const act = (run: () => void, stay = false) => () => { run(); if (!stay) panel.value = null; };
   return (
     <div className="actions">
-      <div className="big-thumb"><Thumb frame={at} /></div>
+      <div className="big-thumb">{tiles ? <OpenTiles /> : <Thumb frame={at} />}</div>
       <div className="buttons">
         {!tiles && <>
           <button type="button" onClick={act(() => editor.addFrame(false))}>Add blank after</button>
@@ -72,7 +73,7 @@ export function FramePanel() {
         </>}
         <button type="button" onClick={act(() => editor.transform(flipHorizontal), true)}>Flip left–right</button>
         <button type="button" onClick={act(() => editor.transform(flipVertical), true)}>Flip up–down</button>
-        <button type="button" onClick={act(() => editor.transform(() => createRaster(frameWidth, frameHeight)))}>Clear</button>
+        <button type="button" onClick={act(() => editor.transform((r) => createRaster(r.width, r.height)))}>Clear</button>
         {tiles ? <button type="button" onClick={act(addRow)}>Add a row of tiles</button>
           : <button type="button" disabled={count < 2} onClick={act(() => editor.deleteFrame())}>Delete</button>}
       </div>
@@ -83,7 +84,7 @@ export function FramePanel() {
           <button type="button" key={name} aria-label={`Shift ${name.toLowerCase()}`} onClick={() => editor.transform((r) => nudge(r, dx, dy))}>{name}</button>
         ))}
       </div>
-      {editor.doc.texts.some((t) => t.frame === at) && <p className="warn">Flip, shift and clear make this {cell()}’s text part of the picture, so it can no longer be edited. Undo brings that back.</p>}
+      {editor.doc.texts.some((t) => sameView(t, editor.view)) && <p className="warn">Flip, shift and clear make the text here part of the picture, so it can no longer be edited. Undo brings that back.</p>}
       <p className="hint">Pixels that leave one side come back on the other. Undo reverses any of these.</p>
     </div>
   );

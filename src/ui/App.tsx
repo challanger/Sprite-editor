@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals-react';
 import { useSignals } from '@preact/signals-react/runtime';
 import { useEffect, useRef } from 'react';
 import { flipHorizontal, flipVertical, rotate } from '../core/raster';
+import { sameView } from '../core/tiles';
 import type { Tool } from '../state/editor';
 import { cell, editor, openFile, openFiles, panel, wide } from './app-state';
 import { ColorBar, ColorPanel } from './Color';
@@ -110,7 +111,7 @@ function TextOptions() {
   useSignals();
   const active = editor.activeText.value;
   void editor.rev.value;
-  const others = !active && editor.doc.texts.some((t) => t.frame === editor.frame.value);
+  const others = !active && editor.doc.texts.some((t) => sameView(t, editor.view));
   return (
     <>
       <input id="text" aria-label={active ? 'Edit the selected text' : 'Text to add'} value={editor.text.value} maxLength={40}

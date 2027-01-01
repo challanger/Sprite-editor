@@ -7,6 +7,7 @@ import { cloneRaster, type Raster } from '../core/raster';
 import { toCanvas } from '../storage/images';
 import { cell, editor } from './app-state';
 import { ColorPanel, Swatch } from './Color';
+import { openName } from './Tiles';
 
 const SHOWN = 48;
 
@@ -21,7 +22,7 @@ export function SwapPanel() {
   useSignals();
   const rev = editor.rev.value;
   const colors = useMemo(() => listColors(editor.doc.sheet), [rev]);
-  const frame = useMemo(() => cloneRaster(editor.current()), [rev, editor.frame.value]);
+  const frame = useMemo(() => cloneRaster(editor.current()), [rev, editor.frame.value, editor.block.value]);
   // Starts on the current colour if the sprite uses it, so the eyedropper can choose what to replace.
   const chosen = useSignal(colors.includes(editor.hex.value) ? editor.hex.value : colors[0]);
   const everyFrame = useSignal(true);
@@ -59,7 +60,7 @@ export function SwapPanel() {
       {colors.length > SHOWN && <p className="hint">These are the {SHOWN} most used of {colors.length} colours. For another one, pick it from the drawing with the eyedropper first.</p>}
       {many && <div className="choice" role="group" aria-label="Where to swap">
         <button type="button" aria-pressed={everyFrame.value} onClick={() => { everyFrame.value = true; }}>All {cell()}s</button>
-        <button type="button" aria-pressed={!everyFrame.value} onClick={() => { everyFrame.value = false; }}>Only {cell()} {editor.frame.value}</button>
+        <button type="button" aria-pressed={!everyFrame.value} onClick={() => { everyFrame.value = false; }}>Only {editor.tiles.value ? openName().toLowerCase() : `frame ${editor.frame.value}`}</button>
       </div>}
       <h3>New colour</h3>
       <ColorPanel prefix="swap-" />

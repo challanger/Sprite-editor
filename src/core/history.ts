@@ -3,13 +3,14 @@ import type { Grid } from './grid';
 import { paste, type Raster } from './raster';
 import type { Selection } from './selection';
 import type { TextItem } from './textLayer';
+import { ONE, type Block } from './tiles';
 
 /** `texts` are the ones that can still be edited. They last for the session and are never saved. `tiles` is true for a tile set. */
 export interface Doc { sheet: Raster; grid: Grid; texts: TextItem[]; selection: Selection | null; animations: NamedAnimation[]; tiles: boolean }
 interface Change<T> { before: T; after: T }
 export type Entry =
-  | { kind: 'patch'; frame: number; x: number; y: number; before: Raster; after: Raster; texts: Change<TextItem[]>; selection: Change<Selection | null>; animations: Change<NamedAnimation[]>; merge?: string }
-  | { kind: 'state'; frame: number; before: Doc; after: Doc };
+  | { kind: 'patch'; frame: number; block?: Block; x: number; y: number; before: Raster; after: Raster; texts: Change<TextItem[]>; selection: Change<Selection | null>; animations: Change<NamedAnimation[]>; merge?: string }
+  | { kind: 'state'; frame: number; block?: Block; before: Doc; after: Doc };
 
 const sizeOf = (e: Entry) =>
   e.kind === 'patch' ? e.before.data.length * 2 : e.before.sheet.data.length + e.after.sheet.data.length;
@@ -36,18 +37,18 @@ export class History {
     while (total > this.maxBytes && this.past.length > 1) total -= sizeOf(this.past.shift()!);
   }
 
-  undo(doc: Doc): { doc: Doc; frame: number } | null {
+  undo(doc: Doc): { doc: Doc; frame: number; block: Block } | null {
     const e = this.past.pop();
     if (!e) return null;
     this.future.push(e);
-    return { doc: apply(doc, e, 'before'), frame: e.frame };
+    return { doc: apply(doc, e, 'before'), frame: e.frame, block: e.block ?? ONE };
   }
 
-  redo(doc: Doc): { doc: Doc; frame: number } | null {
+  redo(doc: Doc): { doc: Doc; frame: number; block: Block } | null {
     const e = this.future.pop();
     if (!e) return null;
     this.past.push(e);
-    return { doc: apply(doc, e, 'after'), frame: e.frame };
+    return { doc: apply(doc, e, 'after'), frame: e.frame, block: e.block ?? ONE };
   }
 
   clear(): void { this.past = []; this.future = []; }

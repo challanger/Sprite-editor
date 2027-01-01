@@ -1,5 +1,5 @@
 import { guessFrames, type Guess } from './detect';
-import { gridFor, layout, maxCount, type FrameSize } from './grid';
+import { frameOrigin, gridFor, layout, maxCount, readFrame, type FrameSize, type Grid } from './grid';
 import { createRaster, crop, paste, type Raster } from './raster';
 
 /*
@@ -11,6 +11,57 @@ import { createRaster, crop, paste, type Raster } from './raster';
 /** Whether a file name says that it holds tiles: "tiles.png", "forest_tileset.png", "DungeonTiles.png", but not "projectiles.png". */
 export const namedAsTiles = (fileName: string) =>
   fileName.replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^a-z]+/i).some((w) => /^tile(s|sets?|sheet|map)?$/i.test(w));
+
+/** How many neighbouring tiles are edited together as one picture. */
+export interface Block { across: number; down: number }
+export const ONE: Block = { across: 1, down: 1 };
+/** The open tiles: a block by its top left tile. Texts and selections keep this, because their positions count from there. */
+export interface View { frame: number; block?: Block }
+
+export const sameView = (a: View, b: View) => a.frame === b.frame
+  && (a.block ?? ONE).across === (b.block ?? ONE).across && (a.block ?? ONE).down === (b.block ?? ONE).down;
+
+const corner = ({ frame }: View, columns: number) => ({ column: frame % columns, row: Math.floor(frame / columns) });
+
+/** The block with these two tiles in opposite corners. */
+export function span(a: number, b: number, columns: number): Required<View> {
+  const [p, q] = [corner({ frame: a }, columns), corner({ frame: b }, columns)];
+  return {
+    frame: Math.min(p.row, q.row) * columns + Math.min(p.column, q.column),
+    block: { across: Math.abs(p.column - q.column) + 1, down: Math.abs(p.row - q.row) + 1 },
+  };
+}
+
+/** The numbers of the tiles in a block, row by row. */
+export function tilesOf({ frame, block = ONE }: View, columns: number): number[] {
+  return Array.from({ length: block.across * block.down }, (_, i) => frame + Math.floor(i / block.across) * columns + (i % block.across));
+}
+
+export function shareTiles(a: View, b: View, columns: number): boolean {
+  const [p, q, m, n] = [corner(a, columns), corner(b, columns), a.block ?? ONE, b.block ?? ONE];
+  return p.column < q.column + n.across && q.column < p.column + m.across && p.row < q.row + n.down && q.row < p.row + m.down;
+}
+
+/** Reads a block as one picture, leaving out any space between the tiles. */
+export function readView(sheet: Raster, g: Grid, v: Required<View>): Raster {
+  if (v.block.across * v.block.down === 1) return readFrame(sheet, g, v.frame);
+  const out = createRaster(g.frameWidth * v.block.across, g.frameHeight * v.block.down);
+  tilesOf(v, layout(sheet.width, sheet.height, g).columns).forEach((n, i) =>
+    paste(out, readFrame(sheet, g, n), (i % v.block.across) * g.frameWidth, Math.floor(i / v.block.across) * g.frameHeight));
+  return out;
+}
+
+/** The part of the sheet that a block covers, before and after its picture changes. Space between the tiles stays as it is. */
+export function patchFor(sheet: Raster, g: Grid, v: Required<View>, before: Raster, after: Raster): { x: number; y: number; before: Raster; after: Raster } {
+  const { across, down } = v.block;
+  const at = frameOrigin(sheet.width, g, v.frame);
+  if (!g.spacing || across * down === 1) return { ...at, before, after };
+  const [width, height] = [across * (g.frameWidth + g.spacing) - g.spacing, down * (g.frameHeight + g.spacing) - g.spacing];
+  const next = crop(sheet, at.x, at.y, width, height);
+  for (let row = 0; row < down; row++) for (let column = 0; column < across; column++)
+    paste(next, crop(after, column * g.frameWidth, row * g.frameHeight, g.frameWidth, g.frameHeight), column * (g.frameWidth + g.spacing), row * (g.frameHeight + g.spacing));
+  return { ...at, before: crop(sheet, at.x, at.y, width, height), after: next };
+}
 
 const TILE_SIZES = [16, 32, 48, 64, 24, 8, 128];
 

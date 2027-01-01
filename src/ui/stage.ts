@@ -68,8 +68,8 @@ export class Stage {
     let shown = '';
     this.cleanup.push(effect(() => {
       const e = editor;
-      void [e.rev.value, e.frame.value, e.onion.value, e.repeat.value, e.mirror.value, e.tool.value, e.size.value, e.activeText.value, e.activeSelection.value];
-      const now = `${e.fileName.value} ${e.grid.frameWidth} ${e.grid.frameHeight} ${this.repeats}`;
+      void [e.rev.value, e.frame.value, e.block.value, e.onion.value, e.repeat.value, e.mirror.value, e.tool.value, e.size.value, e.activeText.value, e.activeSelection.value];
+      const now = `${e.fileName.value} ${e.area.width} ${e.area.height} ${this.repeats}`;
       if (now !== shown) { shown = now; this.fit(); }
       this.redraw();
     }));
@@ -80,7 +80,7 @@ export class Stage {
     this.cleanup.forEach((f) => f());
   }
 
-  private get image() { return { width: this.editor.grid.frameWidth, height: this.editor.grid.frameHeight }; }
+  private get image() { return this.editor.area; }
   private get screen() { return { width: this.canvas.clientWidth, height: this.canvas.clientHeight }; }
 
   private get repeats() { return this.editor.tiles.value && this.editor.repeat.value; }
@@ -209,6 +209,7 @@ export class Stage {
     this.paste(view.x, view.y, w, h);
 
     if (view.scale >= 8) this.gridLines(w, h);
+    this.tileLines(w, h);
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(255,255,255,.55)';
     ctx.strokeRect(view.x - 0.5, view.y - 0.5, w + 1, h + 1);
@@ -242,7 +243,8 @@ export class Stage {
   private refresh(): void {
     const { editor } = this;
     const { work } = editor;
-    const key = `${editor.rev.value} ${editor.frame.value}`;
+    const { frame, block } = editor.view;
+    const key = `${editor.rev.value} ${frame} ${block.across} ${block.down}`;
     const dirty = editor.takeDirty();
     // A stroke starts out as a copy of the frame, so the canvas that holds the frame holds the stroke too.
     const follows = key === this.shown && (this.shownWork === null || this.shownWork === work);
@@ -269,6 +271,22 @@ export class Stage {
       ctx.moveTo(view.x, at);
       ctx.lineTo(view.x + w, at);
     }
+    ctx.stroke();
+  }
+
+  /** Where one tile of an open block ends and the next begins. */
+  private tileLines(w: number, h: number): void {
+    const { ctx, view } = this;
+    const { across, down } = this.editor.block.value;
+    if (across * down === 1) return;
+    ctx.beginPath();
+    for (let n = 1; n < across; n++) { const x = Math.round(view.x + (w * n) / across) + 0.5; ctx.moveTo(x, view.y); ctx.lineTo(x, view.y + h); }
+    for (let n = 1; n < down; n++) { const y = Math.round(view.y + (h * n) / down) + 0.5; ctx.moveTo(view.x, y); ctx.lineTo(view.x + w, y); }
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(20,20,26,.35)';
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,.85)';
     ctx.stroke();
   }
 

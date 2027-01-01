@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CLEAR, drag, makePng, openPng, save, setHex, blank } from './helpers';
+import { CLEAR, drag, makePng, openPng, save, setHex, blank, tool } from './helpers';
 
 /** Four by three tiles of 16 pixels, each with its own shade of green. */
 const sheet = makePng(64, 48, (x, y) => [0, 100 + (Math.floor(y / 16) * 4 + Math.floor(x / 16)) * 10, 0, 255]);
-const now = (page: Page) => page.getByRole('button', { name: /^Choose a tile/ });
+const now = (page: Page) => page.getByRole('button', { name: /^Choose tiles/ });
 
 async function openTiles(page: Page): Promise<void> {
   await page.goto('/');
@@ -46,6 +46,40 @@ test('the arrow keys choose a tile', async ({ page, isMobile }) => {
   await expect(now(page)).toContainText('Tile 9');
 });
 
+test('draws across several tiles at once', async ({ page, isMobile }) => {
+  await openTiles(page);
+  if (isMobile) await now(page).click();
+  const map = page.getByRole('button', { name: /^Tile sheet/ });
+  const picker = page.locator('.tile-picker');
+  await picker.getByRole('button', { name: 'Several tiles' }).click();
+  const tile = (await map.boundingBox())!.width / 4;
+  const tap = (column: number, row: number) => map.click({ position: { x: (column + 0.5) * tile, y: (row + 0.5) * tile } });
+  await tap(2, 2);
+  await expect(picker.getByRole('status')).toContainText('Now tap the opposite corner');
+  await tap(1, 1);
+  await expect(now(page)).toContainText('2 × 2 tiles');
+  await expect(now(page)).toContainText('From tile 5');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await setHex(page, '#ff0000');
+  await tool(page, 'Line');
+  await drag(page, [8, 20], [24, 20]); // in the two lower tiles
+  const png = await save(page);
+  const red = 'ff0000ff';
+  expect([23, 24, 31, 32, 40, 41].map((x) => png.at(x, 36) === red)).toEqual([false, true, true, true, true, false]);
+  expect(png.at(24, 20)).toBe('009600ff');
+});
+
+test('Shift opens several tiles with a mouse or the arrow keys', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'for a desktop keyboard');
+  await openTiles(page);
+  const map = page.getByRole('button', { name: /^Tile sheet/ });
+  const tile = (await map.boundingBox())!.width / 4;
+  await map.click({ position: { x: tile * 2.5, y: tile * 1.5 }, modifiers: ['Shift'] });
+  await expect(now(page)).toContainText('3 × 2 tiles');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(now(page)).toContainText('2 × 2 tiles');
+});
+
 test('repeats the tile around itself while it is drawn', async ({ page }) => {
   await openTiles(page);
   await setHex(page, '#ff0000');
@@ -58,7 +92,7 @@ test('repeats the tile around itself while it is drawn', async ({ page }) => {
     done([...c.getContext('2d')!.getImageData((x + 8.25 * scale) * dpr, (y + 17.25 * scale) * dpr, 1, 1).data]);
   }))));
   expect(await below()).toEqual([255, 0, 0, 255]);
-  const repeat = page.getByRole('button', { name: 'Repeat the tile around itself' });
+  const repeat = page.getByRole('button', { name: 'Repeat the picture around itself' });
   await repeat.click();
   await expect(repeat).toHaveAttribute('aria-pressed', 'false');
   expect(await below()).toEqual([0, 0, 0, 0]);
